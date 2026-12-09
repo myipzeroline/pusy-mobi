@@ -1,0 +1,75 @@
+"use client";
+
+import { Megaphone, Pause, Play } from "lucide-react";
+import { useState } from "react";
+import { TICKER, type TickerItem } from "@/lib/data";
+import { formatMoney } from "@/lib/format";
+import { useReducedMotion } from "@/lib/motion";
+
+function TickerEntry({ item }: { item: TickerItem }) {
+  return (
+    <li className="flex shrink-0 items-center gap-1.5 px-4 text-sm whitespace-nowrap text-mist">
+      <span className="size-1.5 rounded-full bg-gold-500" aria-hidden />
+      <span className="text-cream tabular-nums">{item.phone}</span>
+      {item.kind === "win" ? (
+        <>
+          ได้ <strong className="font-semibold text-gold-400 tabular-nums">฿{formatMoney(item.amount, 0)}</strong> จาก{" "}
+          {item.game}
+        </>
+      ) : (
+        <>
+          ถอน <strong className="font-semibold text-gold-400 tabular-nums">฿{formatMoney(item.amount, 0)}</strong> สำเร็จใน{" "}
+          {item.seconds} วินาที
+        </>
+      )}
+    </li>
+  );
+}
+
+export function WinTicker() {
+  const reduced = useReducedMotion();
+  const [paused, setPaused] = useState(false);
+
+  return (
+    <section
+      aria-label="ความเคลื่อนไหวล่าสุด"
+      data-paused={paused}
+      className="ticker flex h-11 items-center gap-1 border-b border-velvet-800 bg-velvet-900 pl-3"
+    >
+      <Megaphone className="size-4 shrink-0 text-gold-400" aria-hidden />
+      {reduced ? (
+        <ul className="no-scrollbar flex min-w-0 flex-1 overflow-x-auto">
+          {TICKER.map((item) => (
+            <TickerEntry key={item.id} item={item} />
+          ))}
+        </ul>
+      ) : (
+        <>
+          <div className="fade-edges min-w-0 flex-1 overflow-hidden">
+            <div className="ticker-track">
+              <ul className="flex">
+                {TICKER.map((item) => (
+                  <TickerEntry key={item.id} item={item} />
+                ))}
+              </ul>
+              <ul className="flex" aria-hidden>
+                {TICKER.map((item) => (
+                  <TickerEntry key={item.id} item={item} />
+                ))}
+              </ul>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPaused((p) => !p)}
+            aria-pressed={paused}
+            aria-label="หยุดแถบข่าวชั่วคราว"
+            className="grid size-11 shrink-0 place-items-center text-mist transition-colors hover:text-cream"
+          >
+            {paused ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
