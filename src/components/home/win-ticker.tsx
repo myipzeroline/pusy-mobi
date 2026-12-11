@@ -2,37 +2,35 @@
 
 import { Megaphone, Pause, Play } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "@/i18n/client";
 import { TICKER, type TickerItem } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import { useReducedMotion } from "@/lib/motion";
 
 function TickerEntry({ item }: { item: TickerItem }) {
+  const { rich } = useI18n();
+  const amount = <strong className="font-semibold text-gold-400 tabular-nums">฿{formatMoney(item.amount, 0)}</strong>;
   return (
     <li className="flex shrink-0 items-center gap-1.5 px-4 text-sm whitespace-nowrap text-mist">
       <span className="size-1.5 rounded-full bg-gold-500" aria-hidden />
       <span className="text-cream tabular-nums">{item.phone}</span>
-      {item.kind === "win" ? (
-        <>
-          ได้ <strong className="font-semibold text-gold-400 tabular-nums">฿{formatMoney(item.amount, 0)}</strong> จาก{" "}
-          {item.game}
-        </>
-      ) : (
-        <>
-          ถอน <strong className="font-semibold text-gold-400 tabular-nums">฿{formatMoney(item.amount, 0)}</strong> สำเร็จใน{" "}
-          {item.seconds} วินาที
-        </>
-      )}
+      <span>
+        {item.kind === "win"
+          ? rich("ได้ {amount} จาก {game}", { amount, game: item.game })
+          : rich("ถอน {amount} สำเร็จใน {seconds} วินาที", { amount, seconds: item.seconds })}
+      </span>
     </li>
   );
 }
 
 export function WinTicker() {
   const reduced = useReducedMotion();
+  const { t } = useI18n();
   const [paused, setPaused] = useState(false);
 
   return (
     <section
-      aria-label="ความเคลื่อนไหวล่าสุด"
+      aria-label={t("ความเคลื่อนไหวล่าสุด")}
       data-paused={paused}
       className="ticker flex h-11 items-center gap-1 border-b border-velvet-800 bg-velvet-900 pl-3"
     >
@@ -63,7 +61,7 @@ export function WinTicker() {
             type="button"
             onClick={() => setPaused((p) => !p)}
             aria-pressed={paused}
-            aria-label="หยุดแถบข่าวชั่วคราว"
+            aria-label={t("หยุดแถบข่าวชั่วคราว")}
             className="grid size-11 shrink-0 place-items-center text-mist transition-colors hover:text-cream"
           >
             {paused ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}

@@ -1,6 +1,6 @@
 /*
  * Sample content for the lobby. Replace with real data from the pussy888 agent API.
- * Game titles are examples; game art uses Microsoft Fluent Emoji 3D (MIT) as stand-ins.
+ * Game covers live in /public/games; the figures marked TODO below are placeholders.
  */
 
 export type GameTag = "hot" | "new" | "jackpot";
@@ -8,38 +8,60 @@ export type GameTag = "hot" | "new" | "jackpot";
 export type Game = {
   id: string;
   name: string;
-  /** file name in /public/emoji without extension */
-  art: string;
-  /** OKLCH hue for the tile background */
+  /**
+   * Cover art in /public/games, e.g. "/games/buffalo-blitz.webp". Portrait 3:4 (600x800):
+   * the tile matches that shape so titles at the top or bottom of the art are never cropped.
+   */
+  image: string;
+  /** OKLCH hue for the tile and game sheet background */
   hue: number;
   tags: GameTag[];
   rtp: number;
   volatility: "ต่ำ" | "กลาง" | "สูง";
-  maxWin: number;
-  lines: string;
+  /** Shown in the game sheet only when known */
+  maxWin?: number;
+  /** Shown in the game sheet only when known */
+  lines?: string;
   blurb: string;
 };
 
 export const GAMES: Game[] = [
-  { id: "great-blue", name: "Great Blue", art: "spouting-whale", hue: 245, tags: ["hot", "jackpot"], rtp: 96.0, volatility: "สูง", maxWin: 5000, lines: "25 ไลน์", blurb: "ฟรีสปินสูงสุด 33 รอบ ตัวคูณสูงสุด x15 ใต้ทะเลลึก" },
-  { id: "dolphin-reef", name: "Dolphin Reef", art: "dolphin", hue: 200, tags: ["hot"], rtp: 95.8, volatility: "กลาง", maxWin: 2500, lines: "20 ไลน์", blurb: "โลมาเป็นไวลด์ คูณสองทุกไลน์ที่ชนะ" },
-  { id: "panther-moon", name: "Panther Moon", art: "leopard", hue: 300, tags: ["hot"], rtp: 96.4, volatility: "สูง", maxWin: 3000, lines: "15 ไลน์", blurb: "เสือดำใต้แสงจันทร์ ฟรีสปินคูณสาม" },
-  { id: "safari-heat", name: "Safari Heat", art: "lion", hue: 65, tags: ["hot"], rtp: 96.2, volatility: "กลาง", maxWin: 2000, lines: "25 ไลน์", blurb: "ซาฟารีกลางแดด ได้ฟรีสปินครั้งละ 10 รอบ" },
-  { id: "thai-paradise", name: "Thai Paradise", art: "elephant", hue: 175, tags: ["hot"], rtp: 96.3, volatility: "กลาง", maxWin: 2400, lines: "25 ไลน์", blurb: "ช้างไทยนำโชค ฟรีสปินพร้อมตัวคูณ" },
-  { id: "highway-kings", name: "Highway Kings", art: "racing-car", hue: 95, tags: ["hot"], rtp: 95.5, volatility: "ต่ำ", maxWin: 1000, lines: "9 ไลน์", blurb: "สล็อตคลาสสิก 9 ไลน์ เล่นง่าย จ่ายถี่" },
-  { id: "bonus-bears", name: "Bonus Bears", art: "bear", hue: 55, tags: ["hot"], rtp: 95.9, volatility: "กลาง", maxWin: 2000, lines: "25 ไลน์", blurb: "หมีขโมยน้ำผึ้ง โบนัสเกมเข้าง่าย" },
-  { id: "fortune-panda", name: "Fortune Panda", art: "panda", hue: 145, tags: ["new", "hot"], rtp: 96.5, volatility: "กลาง", maxWin: 2800, lines: "30 ไลน์", blurb: "แพนด้านำโชค ฟรีสปินพร้อมไวลด์เพิ่ม" },
-  { id: "fa-fa-fa", name: "Fa Fa Fa", art: "red-envelope", hue: 25, tags: ["hot"], rtp: 95.4, volatility: "ต่ำ", maxWin: 888, lines: "1 ไลน์", blurb: "สล็อต 3 รีลคลาสสิก ไลน์เดียว" },
-  { id: "wukong", name: "Wukong", art: "monkey-face", hue: 35, tags: ["new", "jackpot"], rtp: 96.6, volatility: "สูง", maxWin: 8888, lines: "50 ไลน์", blurb: "ราชาวานร ฟรีสปินพร้อมตัวคูณต่อเนื่อง" },
-  { id: "dragon-gold", name: "Dragon Gold", art: "dragon", hue: 160, tags: ["new", "jackpot"], rtp: 96.4, volatility: "สูง", maxWin: 6600, lines: "243 วิธีชนะ", blurb: "มังกรทอง ไวลด์ขยายเต็มรีล" },
-  { id: "lucky-tiger", name: "Lucky Tiger", art: "tiger-face", hue: 50, tags: ["new"], rtp: 96.2, volatility: "กลาง", maxWin: 3500, lines: "25 ไลน์", blurb: "เสือทองนำโชค ฟรีสปินสูงสุด 25 รอบ" },
-  { id: "wild-fox", name: "Wild Fox", art: "fox", hue: 40, tags: ["new"], rtp: 95.9, volatility: "กลาง", maxWin: 2200, lines: "20 ไลน์", blurb: "จิ้งจอกเจ้าเล่ห์ ไวลด์ย้ายตำแหน่งทุกสปิน" },
-  { id: "monkey-thunderbolt", name: "Monkey Thunderbolt", art: "monkey", hue: 285, tags: ["jackpot"], rtp: 96.1, volatility: "สูง", maxWin: 6000, lines: "25 ไลน์", blurb: "สายฟ้าฟาด ไวลด์ขยายเต็มรีล" },
-  { id: "god-of-wealth", name: "God of Wealth", art: "money-bag", hue: 85, tags: ["jackpot"], rtp: 96.0, volatility: "สูง", maxWin: 5888, lines: "243 วิธีชนะ", blurb: "เทพเจ้าแห่งโชคลาภ ลุ้นแจ็คพอตสะสม" },
-  { id: "captains-treasure", name: "Captain's Treasure", art: "parrot", hue: 225, tags: [], rtp: 95.7, volatility: "กลาง", maxWin: 1500, lines: "9 ไลน์", blurb: "ล่าสมบัติโจรสลัด เปิดแผนที่รับโบนัส" },
-  { id: "golden-tour", name: "Golden Tour", art: "flag-in-hole", hue: 130, tags: [], rtp: 95.6, volatility: "ต่ำ", maxWin: 1200, lines: "5 ไลน์", blurb: "ออกรอบกอล์ฟ เลือกหลุมลุ้นโบนัส" },
-  { id: "pharaohs-gold", name: "Pharaoh's Gold", art: "amphora", hue: 75, tags: [], rtp: 95.8, volatility: "กลาง", maxWin: 2000, lines: "20 ไลน์", blurb: "สมบัติฟาโรห์ ปลดล็อกโบนัสพีระมิด" },
-  { id: "halloween-fortune", name: "Halloween Fortune", art: "jack-o-lantern", hue: 45, tags: [], rtp: 95.9, volatility: "กลาง", maxWin: 2500, lines: "25 ไลน์", blurb: "ฟักทองนำโชค ฟรีสปินคืนวันฮาโลวีน" },
+  /*
+   * Popular games with cover art (the ยอดนิยม tab shows them in a fresh random order every visit).
+   * TODO: rtp and volatility are placeholders; replace them with the provider's real figures before launch.
+   */
+  { id: "buffalo-blitz", name: "Buffalo Blitz", image: "/games/buffalo-blitz.webp", hue: 45, tags: ["hot"], rtp: 96.0, volatility: "สูง", blurb: "ฝูงควายป่าวิ่งทะลุทุ่งหญ้ากลางพายุสายฟ้า" },
+  { id: "jin-qian-wa", name: "Jin Qian Wa", image: "/games/jin-qian-wa.webp", hue: 145, tags: ["hot"], rtp: 96.2, volatility: "กลาง", blurb: "คางคกทองคาบเหรียญเรียกทรัพย์ ท่ามกลางกองทองและน้ำตก" },
+  { id: "archer", name: "Archer", image: "/games/archer.webp", hue: 60, tags: ["hot"], rtp: 95.8, volatility: "กลาง", blurb: "นักธนูแห่งป่าใหญ่ เล็งเป้ายามตะวันลับฟ้า" },
+  { id: "white-king", name: "White King", image: "/games/white-king.webp", hue: 25, tags: ["hot"], rtp: 96.3, volatility: "สูง", blurb: "ราชสีห์ขาวสวมมงกุฎ ผู้ครองอาณาจักรทองคำ" },
+  { id: "roaring-wilds", name: "Roaring Wilds", image: "/games/roaring-wilds.webp", hue: 270, tags: ["hot"], rtp: 96.1, volatility: "สูง", blurb: "หมีกริซลี่คำรามใต้แสงจันทร์ กลางป่าสนบนภูเขา" },
+  { id: "fortune-lions", name: "Fortune Lions", image: "/games/fortune-lions.webp", hue: 30, tags: ["hot"], rtp: 96.5, volatility: "กลาง", blurb: "สิงโตหินเฝ้าวังทอง กับหีบสมบัติล้นเหรียญ" },
+  { id: "gaelic-luck", name: "Gaelic Luck", image: "/games/gaelic-luck.webp", hue: 300, tags: ["hot"], rtp: 95.9, volatility: "ต่ำ", blurb: "หม้อทองปลายสายรุ้ง กับใบโคลเวอร์นำโชค" },
+  { id: "halloween-party", name: "Halloween Party", image: "/games/halloween-party.webp", hue: 295, tags: ["hot"], rtp: 96.0, volatility: "กลาง", blurb: "ปาร์ตี้ฟักทองยักษ์ ผีน้อย และปราสาทใต้จันทร์เต็มดวง" },
+  { id: "neptune-treasure", name: "Neptune Treasure", image: "/games/neptune-treasure.webp", hue: 235, tags: ["hot"], rtp: 96.4, volatility: "สูง", blurb: "เทพแห่งท้องทะเลกับหีบสมบัติใต้มหาสมุทร" },
+
+  /*
+   * New games with cover art (the มาใหม่ tab keeps this order: put the newest first).
+   * TODO: rtp and volatility are placeholders; replace them with the provider's real figures before launch.
+   */
+  { id: "seaworld", name: "Seaworld", image: "/games/seaworld.webp", hue: 230, tags: ["new"], rtp: 96.1, volatility: "กลาง", blurb: "หีบสมบัติในหอยยักษ์ใต้ท้องทะเล ท่ามกลางปะการังและเต่าทะเล" },
+  { id: "desert-treasure", name: "Desert Treasure", image: "/games/desert-treasure.webp", hue: 70, tags: ["new"], rtp: 95.9, volatility: "กลาง", blurb: "สมบัติกลางทะเลทราย กับอูฐ ตะเกียงวิเศษ และโอเอซิส" },
+  { id: "green-light", name: "Green Light", image: "/games/green-light.webp", hue: 145, tags: ["new"], rtp: 96.3, volatility: "สูง", blurb: "ไฟเขียวเมื่อไหร่ ซิ่งเต็มสปีดกลางเมืองยามค่ำคืน" },
+  { id: "yun-cong-long", name: "Yun Cong Long", image: "/games/yun-cong-long.webp", hue: 25, tags: ["new"], rtp: 96.5, volatility: "สูง", blurb: "มังกรทองทะยานเหนือเมฆ ท่ามกลางโคมแดงและวังจีน" },
+  { id: "phoenix-rebirth", name: "Phoenix Rebirth", image: "/games/phoenix-rebirth.webp", hue: 255, tags: ["new"], rtp: 96.2, volatility: "กลาง", blurb: "หงส์ฟ้าคืนชีพใต้แสงจันทร์ ริมสระบัวและซากุระ" },
+  { id: "cat-queen", name: "Cat Queen", image: "/games/cat-queen.webp", hue: 75, tags: ["new"], rtp: 96.0, volatility: "กลาง", blurb: "ราชินีอียิปต์กับแมวศักดิ์สิทธิ์ เฝ้ากองทองหน้าพีระมิด" },
+
+  /*
+   * Jackpot games with cover art (the แจ็คพอต tab keeps this order).
+   * TODO: rtp, volatility and any maxWin/lines are placeholders; replace them with the provider's real figures before launch.
+   */
+  { id: "dragon-gold", name: "Dragon Gold", image: "/games/dragon-gold.webp", hue: 30, tags: ["jackpot"], rtp: 96.4, volatility: "สูง", maxWin: 6600, lines: "243 วิธีชนะ", blurb: "มังกรทอง ไวลด์ขยายเต็มรีล" },
+  { id: "arctic-treasure", name: "Arctic Treasure", image: "/games/arctic-treasure.webp", hue: 240, tags: ["jackpot"], rtp: 96.2, volatility: "สูง", blurb: "ราชินีน้ำแข็งแห่งวังคริสตัล ใต้แสงเหนือขั้วโลก" },
+  { id: "cherry-love", name: "Cherry Love", image: "/games/cherry-love.webp", hue: 355, tags: ["jackpot"], rtp: 95.9, volatility: "กลาง", blurb: "เชอร์รี่หวานกับหัวใจนีออน ในคืนสีชมพู" },
+  { id: "golden-lotus", name: "Golden Lotus", image: "/games/golden-lotus.webp", hue: 340, tags: ["jackpot"], rtp: 96.3, volatility: "กลาง", blurb: "สาวงามถือพัดใต้จันทร์เต็มดวง ริมสระบัวทอง" },
+  { id: "cookie-pop", name: "Cookie Pop", image: "/games/cookie-pop.webp", hue: 300, tags: ["jackpot"], rtp: 96.1, volatility: "กลาง", blurb: "ขนม ลูกอม และน้ำอัดลม ป๊อปออกมาเป็นเหรียญทอง" },
+  { id: "god-of-wealth", name: "God of Wealth", image: "/games/god-of-wealth.webp", hue: 35, tags: ["jackpot"], rtp: 96.0, volatility: "สูง", maxWin: 5888, lines: "243 วิธีชนะ", blurb: "เทพเจ้าแห่งโชคลาภ ลุ้นแจ็คพอตสะสม" },
+  { id: "fortune", name: "Fortune", image: "/games/fortune.webp", hue: 30, tags: ["jackpot"], rtp: 96.5, volatility: "สูง", blurb: "ประตูห้าพรเปิดรับทรัพย์ อ่างทองล้นเหรียญ" },
 ];
 
 export type PromoSlide = {
@@ -66,13 +88,13 @@ export type TickerItem =
   | { id: string; kind: "withdraw"; phone: string; amount: number; seconds: number };
 
 export const TICKER: TickerItem[] = [
-  { id: "t1", kind: "win", phone: "08x-xxx-4521", amount: 12500, game: "Great Blue" },
+  { id: "t1", kind: "win", phone: "08x-xxx-4521", amount: 12500, game: "Buffalo Blitz" },
   { id: "t2", kind: "withdraw", phone: "09x-xxx-1187", amount: 3000, seconds: 28 },
-  { id: "t3", kind: "win", phone: "06x-xxx-7734", amount: 48200, game: "Wukong" },
-  { id: "t4", kind: "win", phone: "08x-xxx-9902", amount: 6880, game: "Panther Moon" },
+  { id: "t3", kind: "win", phone: "06x-xxx-7734", amount: 48200, game: "Neptune Treasure" },
+  { id: "t4", kind: "win", phone: "08x-xxx-9902", amount: 6880, game: "Cat Queen" },
   { id: "t5", kind: "withdraw", phone: "09x-xxx-3310", amount: 15000, seconds: 41 },
   { id: "t6", kind: "win", phone: "08x-xxx-6120", amount: 22750, game: "Dragon Gold" },
-  { id: "t7", kind: "win", phone: "06x-xxx-0458", amount: 3450, game: "Fa Fa Fa" },
+  { id: "t7", kind: "win", phone: "06x-xxx-0458", amount: 3450, game: "Jin Qian Wa" },
 ];
 
 export const JACKPOT_START = 12_458_930.55;
@@ -119,19 +141,22 @@ export const VIP_TIERS: VipTier[] = [
   { id: "diamond", name: "Diamond", min: 2_000_000, cashback: 10, withdrawLimit: null, levelBonus: 2888 },
 ];
 
-export type Winner = { phone: string; game: string; art: string; amount: number };
+export type Winner = { phone: string; game: string; amount: number };
+
+/** Cover of a game by its display name, if that game is in GAMES */
+export const gameImage = (name: string) => GAMES.find((game) => game.name === name)?.image;
 
 export const WINNERS: Winner[] = [
-  { phone: "06x-xxx-7734", game: "Wukong", art: "monkey-face", amount: 128_450 },
-  { phone: "08x-xxx-2219", game: "Great Blue", art: "spouting-whale", amount: 86_200 },
-  { phone: "09x-xxx-5061", game: "Dragon Gold", art: "dragon", amount: 54_880 },
-  { phone: "08x-xxx-4521", game: "Safari Heat", art: "lion", amount: 32_100 },
-  { phone: "09x-xxx-8843", game: "God of Wealth", art: "money-bag", amount: 25_640 },
-  { phone: "06x-xxx-1290", game: "Panther Moon", art: "leopard", amount: 18_900 },
-  { phone: "08x-xxx-6120", game: "Thai Paradise", art: "elephant", amount: 12_500 },
-  { phone: "09x-xxx-3310", game: "Bonus Bears", art: "bear", amount: 9_880 },
-  { phone: "08x-xxx-7405", game: "Dolphin Reef", art: "dolphin", amount: 7_450 },
-  { phone: "06x-xxx-0458", game: "Fa Fa Fa", art: "red-envelope", amount: 5_320 },
+  { phone: "06x-xxx-7734", game: "God of Wealth", amount: 128_450 },
+  { phone: "08x-xxx-2219", game: "Buffalo Blitz", amount: 86_200 },
+  { phone: "09x-xxx-5061", game: "Dragon Gold", amount: 54_880 },
+  { phone: "08x-xxx-4521", game: "White King", amount: 32_100 },
+  { phone: "09x-xxx-8843", game: "Fortune Lions", amount: 25_640 },
+  { phone: "06x-xxx-1290", game: "Neptune Treasure", amount: 18_900 },
+  { phone: "08x-xxx-6120", game: "Cat Queen", amount: 12_500 },
+  { phone: "09x-xxx-3310", game: "Roaring Wilds", amount: 9_880 },
+  { phone: "08x-xxx-7405", game: "Seaworld", amount: 7_450 },
+  { phone: "06x-xxx-0458", game: "Jin Qian Wa", amount: 5_320 },
 ];
 
 export const REFERRAL_RATE = 0.5;

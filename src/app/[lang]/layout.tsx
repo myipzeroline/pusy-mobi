@@ -1,0 +1,104 @@
+import type { Metadata, Viewport } from "next";
+import { Anuphan, Kantumruy_Pro, Mitr, Noto_Sans_Lao_Looped } from "next/font/google";
+import { AppHeader } from "@/components/app-header";
+import { AppToaster } from "@/components/app-toaster";
+import { BottomNav } from "@/components/bottom-nav";
+import { GlobalSheets } from "@/components/global-sheets";
+import { Providers } from "@/components/providers";
+import { SiteFooter } from "@/components/site-footer";
+import { I18nProvider } from "@/i18n/client";
+import { LOCALES, LOCALE_INFO } from "@/i18n/config";
+import { getI18n, getMessages } from "@/i18n/server";
+import { MOTION_INIT_SCRIPT } from "@/lib/motion-script";
+import { SITE } from "@/lib/site";
+import "../globals.css";
+
+const anuphan = Anuphan({
+  subsets: ["thai", "latin"],
+  variable: "--font-anuphan",
+  display: "swap",
+});
+
+/*
+ * The display voice: Mitr's rounded, heavy strokes sit with the glossy 3D art and read as game lettering.
+ * SemiBold sets titles; Bold sets headline numbers, gold headlines and the wordmark. No other weights ship.
+ */
+const mitr = Mitr({
+  subsets: ["thai", "latin"],
+  weight: ["600", "700"],
+  variable: "--font-mitr",
+  display: "swap",
+});
+
+/*
+ * Lao and Khmer faces sit behind Anuphan and Mitr in the font stacks. Their @font-face rules carry a
+ * unicode-range, so a phone only downloads them when Lao or Khmer text is on screen: no preload.
+ * Looped Lao reads like the Phetsarath/Saysettha faces Lao readers know. Both are variable, so Lao and
+ * Khmer titles take the same faces at Mitr's weights and keep the rounded, modern voice.
+ */
+const laoText = Noto_Sans_Lao_Looped({ subsets: ["lao"], variable: "--font-lao", display: "swap", preload: false });
+const khmerText = Kantumruy_Pro({ subsets: ["khmer"], variable: "--font-khmer", display: "swap", preload: false });
+
+const fontVariables = [anuphan, mitr, laoText, khmerText].map((font) => font.variable).join(" ");
+
+export async function generateStaticParams() {
+  return LOCALES.map((lang) => ({ lang }));
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { locale, t } = await getI18n();
+  return {
+    metadataBase: new URL(SITE.url),
+    title: {
+      default: t("pussykh | เว็บเกม pussy888 ฝาก-ถอนออโต้"),
+      template: "%s | pussykh",
+    },
+    description: t(
+      "pussykh เว็บเกมสล็อต pussy888 สมัครด้วยเบอร์มือถือ ฝาก-ถอนอัตโนมัติ หมุนกงล้อและเช็คอินรับเครดิตทุกวัน สำหรับผู้มีอายุ 18 ปีขึ้นไป",
+    ),
+    applicationName: SITE.name,
+    openGraph: {
+      siteName: SITE.name,
+      locale: LOCALE_INFO[locale].ogLocale,
+      alternateLocale: LOCALES.filter((other) => other !== locale).map((other) => LOCALE_INFO[other].ogLocale),
+      type: "website",
+    },
+  };
+}
+
+export const viewport: Viewport = {
+  themeColor: "#140606",
+  colorScheme: "dark",
+};
+
+export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
+  const { locale, t } = await getI18n();
+  const messages = await getMessages(locale);
+
+  return (
+    <html lang={locale} className={fontVariables} data-scroll-behavior="smooth" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: MOTION_INIT_SCRIPT }} />
+      </head>
+      <body>
+        <I18nProvider locale={locale} messages={messages}>
+          <Providers>
+            <a href="#main" className="skip-link">
+              {t("ข้ามไปยังเนื้อหาหลัก")}
+            </a>
+            <div className="app-column">
+              <AppHeader />
+              <main id="main" tabIndex={-1} className="outline-none">
+                {children}
+              </main>
+              <SiteFooter />
+              <BottomNav />
+            </div>
+            <GlobalSheets />
+            <AppToaster />
+          </Providers>
+        </I18nProvider>
+      </body>
+    </html>
+  );
+}

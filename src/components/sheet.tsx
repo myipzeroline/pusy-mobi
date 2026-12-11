@@ -1,7 +1,10 @@
 "use client";
 
 import { X } from "lucide-react";
+import Image, { type StaticImageData } from "next/image";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useI18n } from "@/i18n/client";
+import { cx } from "@/lib/format";
 
 type SheetProps = {
   open: boolean;
@@ -9,14 +12,18 @@ type SheetProps = {
   title: ReactNode;
   titleId: string;
   children: ReactNode;
+  /** Painted scene across the top of the sheet; the title settles onto its faded lower edge */
+  art?: StaticImageData;
+  artPosition?: string;
 };
 
 /**
  * Bottom sheet built on the native <dialog>: focus trap, Escape to close and
  * top-layer stacking come from the browser.
  */
-export function Sheet({ open, onClose, title, titleId, children }: SheetProps) {
+export function Sheet({ open, onClose, title, titleId, children, art, artPosition }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const { t } = useI18n();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -40,6 +47,8 @@ export function Sheet({ open, onClose, title, titleId, children }: SheetProps) {
     return () => dialog?.close();
   }, []);
 
+  const handle = "mx-auto h-1 w-10 rounded-full";
+
   return (
     <dialog
       ref={ref}
@@ -51,16 +60,35 @@ export function Sheet({ open, onClose, title, titleId, children }: SheetProps) {
       }}
     >
       <div className="sheet-scroll">
-        <div className="mx-auto mt-2.5 mb-1 h-1 w-10 rounded-full bg-velvet-700" aria-hidden />
-        <div className="flex items-center justify-between gap-3 pb-3">
-          <h2 id={titleId} className="font-display text-xl leading-tight text-cream">
+        {art ? (
+          <div className="sheet-art" style={{ aspectRatio: `${art.width} / ${art.height}` }}>
+            <Image
+              src={art}
+              alt=""
+              fill
+              sizes="(min-width: 30rem) 30rem, 100vw"
+              placeholder="blur"
+              draggable={false}
+              className="object-cover"
+              style={{ objectPosition: artPosition }}
+            />
+            <div className={cx(handle, "relative mt-2.5 bg-cream/70 shadow-[0_1px_2px_oklch(0.08_0.02_18/0.6)]")} aria-hidden />
+          </div>
+        ) : (
+          <div className={cx(handle, "mt-2.5 mb-1 bg-velvet-700")} aria-hidden />
+        )}
+        <div className={cx("flex items-center justify-between gap-3 pb-3", art && "sheet-art-title")}>
+          <h2 id={titleId} className="font-display text-[1.3125rem] leading-tight text-cream">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-mist transition-colors hover:bg-velvet-800 hover:text-cream"
-            aria-label="ปิด"
+            className={cx(
+              "-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-mist transition-colors hover:bg-velvet-800 hover:text-cream",
+              art && "bg-velvet-950/60 text-cream",
+            )}
+            aria-label={t("ปิด")}
           >
             <X className="size-5" aria-hidden />
           </button>

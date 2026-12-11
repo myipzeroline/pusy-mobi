@@ -2,6 +2,8 @@
 
 import { LoaderCircle, Timer } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import objWheel from "@/assets/art/obj-wheel.webp";
+import { useI18n } from "@/i18n/client";
 import { burst, originOf } from "@/lib/confetti";
 import { WHEEL_PRIZES, type WheelPrize } from "@/lib/data";
 import { dayKey, formatCountdown, formatMoney } from "@/lib/format";
@@ -10,9 +12,20 @@ import { appActions, useAppState } from "@/lib/store";
 import { secondsUntilMidnight, useClockSeconds, useToday } from "@/lib/time";
 import { useUI } from "@/lib/ui";
 import { Emoji } from "../emoji";
+import { Mascot, preloadHostMood, type MascotMood } from "../mascot";
 import { SectionHeading } from "../section-heading";
 
 const PRIZES = WHEEL_PRIZES;
+
+/** The showman cat hosts the wheel: smiles while waiting, holds his breath on the spin, reacts to the result. */
+const HOST_MOODS: readonly MascotMood[] = ["happy", "wow", "love", "joy", "sad"];
+
+function hostMood(prize: WheelPrize | null, spinning: boolean): MascotMood {
+  if (spinning) return "wow";
+  if (!prize) return "happy";
+  if (prize.id === "retry") return "sad";
+  return prize.tone === "gold" ? "joy" : "love";
+}
 const SEG = 360 / PRIZES.length;
 const C = 100;
 const R = 86;
@@ -59,6 +72,7 @@ export function LuckyWheel() {
   const gid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const { member, guestSpin } = useAppState();
   const { openAuth } = useUI();
+  const { t, rich } = useI18n();
   const reduced = useReducedMotion();
   const today = useToday();
   const wheelRef = useRef<HTMLDivElement>(null);
@@ -79,6 +93,11 @@ export function LuckyWheel() {
     const center = index * SEG + SEG / 2;
     const base = rotation - (rotation % 360);
     pendingRef.current = PRIZES[index];
+    // The host reacts the moment the wheel stops, so fetch those animations during the spin.
+    if (!reduced) {
+      preloadHostMood("wow");
+      preloadHostMood(hostMood(PRIZES[index], false));
+    }
     setJustWon(null);
     setSpinning(true);
     setRotation(base + 360 * 6 + (360 - center) + jitter);
@@ -101,14 +120,16 @@ export function LuckyWheel() {
     <section
       id="wheel"
       aria-labelledby={titleId}
-      className="mt-10 scroll-mt-32 overflow-x-clip border-y border-gold-700 bg-[radial-gradient(75%_55%_at_50%_48%,oklch(0.33_0.12_18),var(--color-velvet-950)_78%)] px-4 py-8"
+      className="mt-10 scroll-mt-32 overflow-x-clip border-y border-gold-700 bg-[radial-gradient(75%_55%_at_50%_48%,oklch(0.33_0.12_18),var(--color-velvet-950)_78%)] px-4 pb-8"
     >
       <SectionHeading
         id={titleId}
         emoji="ferris-wheel"
-        aside={<span className="text-sm text-mist">หมุนฟรีวันละครั้ง</span>}
+        art={objWheel}
+        className="border-t-0"
+        aside={<span className="text-sm text-mist">{t("หมุนฟรีวันละครั้ง")}</span>}
       >
-        กงล้อนำโชค
+        {t("กงล้อนำโชค")}
       </SectionHeading>
 
       <div
@@ -164,20 +185,21 @@ export function LuckyWheel() {
               const angle = i * SEG + SEG / 2;
               const [x, y] = point(angle, 62);
               const fill = TEXT_FILL[p.tone];
+              const label = t(p.label);
               return (
                 <g key={p.id} transform={`rotate(${round(angle)} ${x} ${y})`}>
                   <text
                     x={x}
                     y={y - 1}
                     textAnchor="middle"
-                    fontSize={p.label.length > 4 ? 10.5 : 13}
+                    fontSize={label.length > 4 ? 10.5 : 13}
                     fontWeight={700}
                     style={{ fill: fill.main }}
                   >
-                    {p.label}
+                    {label}
                   </text>
                   <text x={x} y={y + 9} textAnchor="middle" fontSize={7} fontWeight={600} style={{ fill: fill.sub }}>
-                    {p.sub}
+                    {t(p.sub)}
                   </text>
                 </g>
               );
@@ -224,35 +246,43 @@ export function LuckyWheel() {
             strokeWidth="0.8"
           />
         </svg>
+
+        <Mascot
+          mood={hostMood(prize, spinning)}
+          moods={HOST_MOODS}
+          size={80}
+          tipKey={justWon && justWon.id !== "retry" ? justWon.id : null}
+          className="pointer-events-none absolute -right-4 -bottom-2 drop-shadow-[0_0.5rem_0.75rem_oklch(0.05_0.02_18/0.6)]"
+        />
       </div>
 
-      <p className="sr-only">รางวัลในกงล้อ: {PRIZES.map((p) => p.result).join(", ")}</p>
+      <p className="sr-only">{t("รางวัลในกงล้อ: {list}", { list: PRIZES.map((p) => t(p.result)).join(", ") })}</p>
 
       <div className="mx-auto mt-6 max-w-xs text-center">
         {spinning ? (
           <button type="button" disabled className="btn btn-lg btn-gold w-full">
             <LoaderCircle className="size-5 animate-spin" aria-hidden />
-            กำลังหมุน…
+            {t("กำลังหมุน…")}
           </button>
         ) : prize ? (
           <div role="status">
             {prize.id === "retry" ? (
               <>
-                <p className="font-display text-xl text-cream">วันนี้ยังไม่ได้รางวัล</p>
-                <p className="mt-1 text-sm text-mist">พรุ่งนี้กลับมาหมุนใหม่ได้อีกครั้ง</p>
+                <p className="font-display text-xl text-cream">{t("วันนี้ยังไม่ได้รางวัล")}</p>
+                <p className="mt-1 text-sm text-mist">{t("พรุ่งนี้กลับมาหมุนใหม่ได้อีกครั้ง")}</p>
               </>
             ) : (
               <>
                 <p className="flex items-center justify-center gap-2 text-sm text-mist">
                   <Emoji name="party-popper" size={24} className="w-6" />
-                  ยินดีด้วย คุณได้รับ
+                  {t("ยินดีด้วย คุณได้รับ")}
                 </p>
-                <p className="mt-1 font-display text-[1.75rem] leading-tight text-gold-300">{prize.result}</p>
+                <p className="gold-type mt-1 font-display text-[1.75rem] leading-tight font-bold">{t(prize.result)}</p>
                 {member ? (
                   <p className="mt-1 text-sm text-mist">
                     {prize.credit > 0
-                      ? `เพิ่มเข้ากระเป๋าแล้ว ยอดคงเหลือ ฿${formatMoney(member.balance)}`
-                      : "ใช้ได้กับเกม pussy888 ภายในวันนี้"}
+                      ? t("เพิ่มเข้ากระเป๋าแล้ว ยอดคงเหลือ ฿{balance}", { balance: formatMoney(member.balance) })
+                      : t("ใช้ได้กับเกม pussy888 ภายในวันนี้")}
                   </p>
                 ) : (
                   <button
@@ -260,7 +290,7 @@ export function LuckyWheel() {
                     onClick={() => openAuth("register")}
                     className="btn btn-lg btn-ruby gloss mt-4 w-full"
                   >
-                    สมัครสมาชิกเพื่อรับรางวัล
+                    {t("สมัครสมาชิกเพื่อรับรางวัล")}
                   </button>
                 )}
               </>
@@ -268,8 +298,9 @@ export function LuckyWheel() {
             {spunToday && nowSeconds !== null ? (
               <p className="mt-4 flex items-center justify-center gap-1.5 text-sm text-dust">
                 <Timer className="size-4" aria-hidden />
-                หมุนได้อีกครั้งใน{" "}
-                <span className="text-cream tabular-nums">{formatCountdown(secondsUntilMidnight(nowSeconds))}</span>
+                {rich("หมุนได้อีกครั้งใน {time}", {
+                  time: <span className="text-cream tabular-nums">{formatCountdown(secondsUntilMidnight(nowSeconds))}</span>,
+                })}
               </p>
             ) : null}
           </div>
@@ -277,11 +308,11 @@ export function LuckyWheel() {
           <>
             <span className="glow-pulse relative block rounded-2xl">
               <button type="button" onClick={spin} disabled={today === null} className="btn btn-lg btn-gold w-full">
-                หมุนเลย
+                {t("หมุนเลย")}
               </button>
             </span>
             <p className="mt-3 text-sm text-mist">
-              {member ? "รางวัลเครดิตเข้ากระเป๋าทันทีที่วงล้อหยุด" : "ลองหมุนได้เลย สมัครสมาชิกเพื่อรับรางวัลจริง"}
+              {member ? t("รางวัลเครดิตเข้ากระเป๋าทันทีที่วงล้อหยุด") : t("ลองหมุนได้เลย สมัครสมาชิกเพื่อรับรางวัลจริง")}
             </p>
           </>
         )}

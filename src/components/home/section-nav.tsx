@@ -1,18 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "@/i18n/client";
 import { cx } from "@/lib/format";
 import { useReducedMotion } from "@/lib/motion";
-import { Emoji } from "../emoji";
+import { GameIcon, type GameIconName } from "../game-icon";
 
 export const SECTION_LINKS = [
-  { id: "games", label: "เกม", emoji: "slot-machine" },
-  { id: "wheel", label: "กงล้อ", emoji: "ferris-wheel" },
-  { id: "checkin", label: "เช็คอิน", emoji: "spiral-calendar" },
-  { id: "vip", label: "VIP", emoji: "crown" },
-  { id: "referral", label: "ชวนเพื่อน", emoji: "handshake" },
-  { id: "winners", label: "ผู้ชนะ", emoji: "trophy" },
-] as const;
+  { id: "games", label: "เกม", icon: "slot-machine" },
+  { id: "wheel", label: "กงล้อ", icon: "wheel" },
+  { id: "checkin", label: "เช็คอิน", icon: "calendar" },
+  { id: "vip", label: "VIP", icon: "crown" },
+  { id: "referral", label: "ชวนเพื่อน", icon: "handshake" },
+  { id: "winners", label: "ผู้ชนะ", icon: "trophy" },
+] as const satisfies ReadonlyArray<{ id: string; label: string; icon: GameIconName }>;
 
 type SectionId = (typeof SECTION_LINKS)[number]["id"];
 
@@ -20,6 +21,7 @@ export function SectionNav() {
   const [active, setActive] = useState<SectionId>("games");
   const listRef = useRef<HTMLUListElement>(null);
   const reduced = useReducedMotion();
+  const { t } = useI18n();
 
   // Highlight the section sitting just under the sticky bars.
   useEffect(() => {
@@ -52,7 +54,7 @@ export function SectionNav() {
 
   return (
     <nav
-      aria-label="ทางลัดในหน้านี้"
+      aria-label={t("ทางลัดในหน้านี้")}
       className="sticky top-14 z-(--z-sticky) mt-5 border-b border-velvet-800 bg-velvet-950"
     >
       <ul ref={listRef} className="no-scrollbar flex gap-2 overflow-x-auto px-4 py-2">
@@ -72,8 +74,8 @@ export function SectionNav() {
                     : "border-velvet-700 bg-velvet-900 text-mist hover:text-cream",
                 )}
               >
-                <Emoji name={link.emoji} size={28} className={cx("w-7", current && "float-soft")} />
-                {link.label}
+                <GameIcon name={link.icon} size={28} className={cx("size-7", current && "float-soft")} />
+                {t(link.label)}
               </a>
             </li>
           );

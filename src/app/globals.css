@@ -38,8 +38,9 @@
   --color-line-green: oklch(0.72 0.19 148);
   --color-line-ink: oklch(0.22 0.06 150);
 
-  --font-sans: var(--font-anuphan), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-chonburi), var(--font-anuphan), serif;
+  /* Thai and Latin come from Anuphan/Mitr; Lao and Khmer glyphs fall through to their own faces */
+  --font-sans: var(--font-anuphan), var(--font-lao), var(--font-khmer), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-mitr), var(--font-lao), var(--font-khmer), var(--font-anuphan), sans-serif;
 
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -97,6 +98,12 @@
   h3 {
     text-wrap: balance;
     line-height: 1.3;
+  }
+
+  /* Display titles default to Mitr SemiBold; headline numbers and gold headlines step up with font-bold */
+  .font-display {
+    font-weight: 600;
+    letter-spacing: 0;
   }
 
   p {
@@ -159,10 +166,21 @@
   .wordmark {
     font-family: var(--font-display);
     font-size: 1.625rem;
+    font-weight: 700;
     line-height: 1;
-    letter-spacing: 0.01em;
+    letter-spacing: 0;
     color: var(--color-gold-400);
-    text-shadow: 0 1px 0 var(--color-gold-700);
+    text-shadow:
+      0 1.5px 0 var(--color-gold-700),
+      0 0.25rem 0.5rem oklch(0.06 0.02 18 / 0.45);
+  }
+
+  /* Gold headline lettering: a darker-gold underside and a soft drop, like embossed game titles */
+  .gold-type {
+    color: var(--color-gold-300);
+    text-shadow:
+      0 1.5px 0 var(--color-gold-700),
+      0 0.25rem 0.75rem oklch(0.06 0.02 18 / 0.55);
   }
 
   .wordmark .kh {
@@ -350,6 +368,112 @@
       linear-gradient(180deg, var(--color-ruby-900), var(--color-velvet-950));
   }
 
+  /* ---------- Painted scenery (pussyKH art set) ---------- */
+  /* Section signboard: a velvet board runs edge to edge under the title, lit from behind a glossy 3D
+     object that stands on its right end and breaks out over the top edge, like a casino floor sign. */
+  .signboard {
+    --spot: calc(100% - 3.75rem) 58%;
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    min-height: 4.5rem;
+    margin-inline: -1rem;
+    padding: 0.625rem 6.5rem 0.625rem 1rem;
+    border-block: 1px solid var(--color-gold-700);
+    background:
+      radial-gradient(10rem 6.5rem at var(--spot), oklch(0.5 0.17 24 / 0.7), transparent 70%),
+      linear-gradient(90deg, var(--color-velvet-950), oklch(0.21 0.06 18) 42%, oklch(0.29 0.1 20));
+  }
+
+  /* Gold light fanning out from behind the object */
+  .signboard::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: repeating-conic-gradient(
+      from 0deg at var(--spot),
+      oklch(0.9 0.1 85 / 0.09) 0deg 6deg,
+      transparent 6deg 14deg
+    );
+    mask-image: radial-gradient(15rem 9rem at var(--spot), black, transparent 72%);
+  }
+
+  /* A few sparks in the light */
+  .signboard::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(circle at 57% 26%, oklch(0.95 0.06 95 / 0.85) 0 1px, transparent 1.6px),
+      radial-gradient(circle at 64% 76%, oklch(0.95 0.06 95 / 0.6) 0 1px, transparent 1.6px),
+      radial-gradient(circle at 71% 18%, oklch(0.95 0.06 95 / 0.5) 0 0.75px, transparent 1.4px),
+      radial-gradient(circle at 96% 22%, oklch(0.95 0.06 95 / 0.7) 0 1px, transparent 1.6px);
+    pointer-events: none;
+  }
+
+  .signboard-art {
+    position: absolute;
+    right: 0.875rem;
+    bottom: 0.3125rem;
+    width: auto;
+    height: 5.5rem;
+    filter: drop-shadow(0 0.5rem 0.625rem oklch(0.06 0.02 18 / 0.65));
+    pointer-events: none;
+  }
+
+  .signboard h2 {
+    text-shadow: 0 1px 2px oklch(0.08 0.02 18 / 0.8);
+  }
+
+  /* Footer horizon: fades in from the page above, its city lights glow down into the footer */
+  .footer-skyline {
+    position: relative;
+    height: 5.5rem;
+    margin: 0 -1rem 1rem;
+    mask-image: linear-gradient(180deg, transparent, black 30%, black 70%, transparent);
+  }
+
+  /* Sheet header scene: full-bleed across the sheet top, fading into the sheet so the title can sit on it */
+  .sheet-art {
+    position: relative;
+    display: flow-root;
+    margin: -0.25rem -1.25rem 0;
+    mask-image: linear-gradient(180deg, black 50%, transparent);
+  }
+
+  .sheet-art-title {
+    position: relative;
+    margin-top: -2.75rem;
+  }
+
+  .sheet-art-title h2 {
+    text-shadow: 0 1px 3px oklch(0.08 0.02 18 / 0.85);
+  }
+
+  /* JACKPOT marquee over the jackpot shelf: the whole sign, crown to coin piles */
+  .jackpot-banner {
+    position: relative;
+    aspect-ratio: 33 / 10;
+    margin-bottom: 1rem;
+    overflow: hidden;
+    border-radius: 1rem;
+    background-color: var(--color-ruby-900);
+    box-shadow: 0 0.5rem 1.25rem oklch(0.06 0.02 18 / 0.5);
+    animation: rise-in 420ms var(--ease-out-quart) both;
+  }
+
+  .jackpot-banner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px oklch(0.84 0.135 86 / 0.4);
+    pointer-events: none;
+  }
+
   /* ---------- News ticker ---------- */
   .ticker-track {
     display: flex;
@@ -374,11 +498,16 @@
     white-space: nowrap;
   }
 
+  /* Mitr's figures are proportional (1 is 0.52em, 0 is 0.75em): cells clear every digit's ink and clip
+     only vertically, so the round 0 keeps its edges and its distance from the decimal point.
+     Engines without overflow: clip keep plain hidden. */
   .roll-digit {
     display: inline-block;
-    width: 0.62em;
+    width: 0.7em;
     height: 1.2em;
     overflow: hidden;
+    overflow-x: visible;
+    overflow-y: clip;
     text-align: center;
     vertical-align: bottom;
   }
@@ -484,37 +613,42 @@
     background:
       repeating-conic-gradient(from 0deg at 50% 42%, oklch(1 0 0 / 0.07) 0deg 9deg, transparent 9deg 18deg),
       radial-gradient(120% 90% at 50% 18%, oklch(0.6 0.13 var(--h)), oklch(0.31 0.09 var(--h)) 72%, oklch(0.2 0.05 var(--h)));
-    box-shadow: inset 0 0 0 1px oklch(0.84 0.135 86 / 0.3);
-    transition: transform 160ms var(--ease-out-quart);
+    transition:
+      transform 160ms var(--ease-out-quart),
+      box-shadow 200ms var(--ease-out-quart);
   }
 
-  /* Dark strip under the game name so it reads on any tile colour */
-  .game-name {
-    background: linear-gradient(
-      to top,
-      oklch(0.13 0.035 var(--h) / 0.96),
-      oklch(0.13 0.035 var(--h) / 0.82) 60%,
-      oklch(0.13 0.035 var(--h) / 0)
-    );
+  /* Gold hairline drawn above the content so full-bleed game thumbnails keep it too */
+  .game-art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px oklch(0.84 0.135 86 / 0.3);
+    transition: box-shadow 200ms var(--ease-out-quart);
+    pointer-events: none;
+  }
+
+  .game-photo {
+    transition: scale 320ms var(--ease-out-quart);
   }
 
   .game-card:active .game-art {
     transform: scale(0.97);
   }
 
-  .game-emoji {
-    transition: transform 320ms var(--ease-out-quart);
-  }
-
   @media (hover: hover) {
-    .game-card:hover .game-emoji {
-      transform: translateY(-0.25rem) scale(1.07);
+    .game-card:hover .game-photo {
+      scale: 1.05;
     }
 
     .game-card:hover .game-art {
-      box-shadow:
-        inset 0 0 0 1px oklch(0.84 0.135 86 / 0.7),
-        0 0.5rem 1.25rem oklch(0.06 0.02 18 / 0.55);
+      box-shadow: 0 0.5rem 1.25rem oklch(0.06 0.02 18 / 0.55);
+    }
+
+    .game-card:hover .game-art::after {
+      box-shadow: inset 0 0 0 1px oklch(0.84 0.135 86 / 0.7);
     }
   }
 
@@ -578,6 +712,56 @@
 
   .coin-pop {
     animation: coin-pop 640ms var(--ease-out-quart);
+  }
+
+  /* ---------- Mascot: the showman cat ---------- */
+  /* Expressions sit stacked and swap on the spot like a cartoon cut (a crossfade would ghost both faces); the new one pops in */
+  .mascot-face {
+    opacity: 0;
+    scale: 0.86;
+    transition: scale 420ms var(--ease-out-expo);
+  }
+
+  .mascot-face.is-active {
+    opacity: 1;
+    scale: 1;
+  }
+
+  .mascot-hat {
+    rotate: -14deg;
+    filter: drop-shadow(0 0.1875rem 0.25rem oklch(0.05 0.02 18 / 0.5));
+  }
+
+  /* A showman's hat tip to congratulate a win */
+  .mascot-hat.is-tipping {
+    animation: hat-tip 800ms var(--ease-out-quart) 150ms both;
+  }
+
+  /* ---------- Live emoji: animated AVIF over its static twin ---------- */
+  /* Only the top layer fades, so the pair never dips in brightness or shows both poses at once */
+  .live-anim {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms var(--ease-out-quart);
+  }
+
+  [data-live="playing"] > .live-anim {
+    opacity: 1;
+  }
+
+  /* The static layer steps out only once the animation covers it */
+  [data-live="playing"] > .live-static {
+    opacity: 0;
+    transition: opacity 0s linear 150ms;
+  }
+
+  /* A finite run hands back to the static image at a loop boundary, where both share a pose */
+  [data-live="playing"][data-finite] > .live-anim {
+    animation: live-out 200ms var(--ease-out-quart) calc(var(--live-ms) - 100ms) forwards;
+  }
+
+  [data-live="playing"][data-finite] > .live-static {
+    animation: live-static-back 0s linear calc(var(--live-ms) - 100ms) forwards;
   }
 
   /* ---------- Bottom sheet (native dialog) ---------- */
@@ -736,6 +920,30 @@
 @keyframes coin-pop {
   35% {
     transform: translateY(-0.5rem) scale(1.25);
+  }
+}
+
+@keyframes live-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes live-static-back {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Lift 320ms, hold, settle back in 304ms: the return never drags longer than the lift */
+@keyframes hat-tip {
+  40% {
+    translate: -6% -30%;
+    rotate: -36deg;
+  }
+  62% {
+    translate: -6% -26%;
+    rotate: -32deg;
   }
 }
 

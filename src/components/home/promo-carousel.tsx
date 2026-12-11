@@ -3,17 +3,20 @@
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useI18n } from "@/i18n/client";
 import { PROMO_SLIDES, type PromoSlide } from "@/lib/data";
 import { useReducedMotion } from "@/lib/motion";
 import { useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
 import { Emoji } from "../emoji";
+import { LiveEmoji } from "../live-emoji";
 
 export function PromoCarousel() {
   const slides = PROMO_SLIDES;
   const reduced = useReducedMotion();
   const { member } = useAppState();
   const { openAuth } = useUI();
+  const { t, href } = useI18n();
   const viewportRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   const [userPaused, setUserPaused] = useState(false);
@@ -52,7 +55,7 @@ export function PromoCarousel() {
   return (
     <section
       aria-roledescription="carousel"
-      aria-label="โปรโมชั่นเด่น"
+      aria-label={t("โปรโมชั่นเด่น")}
       data-paused={paused}
       className="carousel px-4 pt-4"
       onPointerEnter={(e) => e.pointerType === "mouse" && setInteracting(true)}
@@ -70,20 +73,20 @@ export function PromoCarousel() {
           className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-2xl shadow-[0_1rem_2rem_oklch(0.05_0.02_18/0.5)]"
         >
           {slides.map((slide, i) => (
-            <Slide key={slide.id} slide={slide} position={i} total={slides.length}>
+            <Slide key={slide.id} slide={slide} position={i} total={slides.length} animate={i === index && !userPaused}>
               {slide.action.kind === "register" && !member ? (
                 <button type="button" onClick={() => openAuth("register")} className="absolute inset-0 z-[1]">
                   <span className="sr-only">
-                    {slide.cta}: {slide.title}. {slide.body}
+                    {t(slide.cta)}: {t(slide.title)}. {t(slide.body)}
                   </span>
                 </button>
               ) : (
                 <Link
-                  href={slide.action.kind === "link" ? slide.action.href : "/promotions"}
+                  href={slide.action.kind === "link" ? href(slide.action.href) : href("/promotions")}
                   className="absolute inset-0 z-[1]"
                 >
                   <span className="sr-only">
-                    {slide.cta}: {slide.title}. {slide.body}
+                    {t(slide.cta)}: {t(slide.title)}. {t(slide.body)}
                   </span>
                 </Link>
               )}
@@ -99,7 +102,7 @@ export function PromoCarousel() {
               key={slide.id}
               type="button"
               onClick={() => goTo(i)}
-              aria-label={`ไปที่โปร ${i + 1}: ${slide.title}`}
+              aria-label={t("ไปที่โปร {n}: {title}", { n: i + 1, title: t(slide.title) })}
               aria-current={i === index ? "true" : undefined}
               className="flex min-h-11 flex-1 items-center"
             >
@@ -117,7 +120,7 @@ export function PromoCarousel() {
           type="button"
           onClick={() => goTo(index - 1)}
           className="ml-1 hidden size-11 shrink-0 place-items-center rounded-full text-mist transition-colors hover:bg-velvet-850 hover:text-cream pointer-fine:grid"
-          aria-label="โปรก่อนหน้า"
+          aria-label={t("โปรก่อนหน้า")}
         >
           <ChevronLeft className="size-5" aria-hidden />
         </button>
@@ -125,7 +128,7 @@ export function PromoCarousel() {
           type="button"
           onClick={() => goTo(index + 1)}
           className="hidden size-11 shrink-0 place-items-center rounded-full text-mist transition-colors hover:bg-velvet-850 hover:text-cream pointer-fine:grid"
-          aria-label="โปรถัดไป"
+          aria-label={t("โปรถัดไป")}
         >
           <ChevronRight className="size-5" aria-hidden />
         </button>
@@ -133,7 +136,7 @@ export function PromoCarousel() {
           type="button"
           onClick={() => setUserPaused((p) => !p)}
           aria-pressed={userPaused || reduced}
-          aria-label="หยุดเลื่อนโปรอัตโนมัติ"
+          aria-label={t("หยุดเลื่อนโปรอัตโนมัติ")}
           disabled={reduced}
           className="grid size-11 shrink-0 place-items-center rounded-full text-mist transition-colors hover:text-cream disabled:opacity-40"
         >
@@ -148,26 +151,31 @@ function Slide({
   slide,
   position,
   total,
+  animate,
   children,
 }: {
   slide: PromoSlide;
   position: number;
   total: number;
+  /** Bring the main art to life while this slide is showing and the player has not paused */
+  animate: boolean;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <div
       role="group"
-      aria-roledescription="สไลด์"
-      aria-label={`${position + 1} จาก ${total}`}
+      aria-roledescription={t("สไลด์")}
+      aria-label={t("{n} จาก {total}", { n: position + 1, total })}
       data-tone={slide.tone}
       className="promo relative aspect-[2/1] min-h-48 w-full shrink-0 snap-center snap-always overflow-hidden"
     >
       <div className="pointer-events-none absolute inset-y-0 right-0 w-[44%]" aria-hidden>
-        <Emoji
+        <LiveEmoji
           name={slide.art.main}
           size={128}
           preload={position === 0}
+          playKey={animate ? slide.id : null}
           className="float-soft absolute top-1/2 left-1/2 w-[min(8rem,80%)] -translate-x-1/2 -translate-y-1/2 drop-shadow-[0_0.75rem_1rem_oklch(0.05_0.02_18/0.6)]"
         />
         <Emoji
@@ -178,11 +186,11 @@ function Slide({
       </div>
 
       <div className="relative flex h-full max-w-[60%] flex-col justify-center gap-1.5 py-4 pr-2 pl-5" aria-hidden>
-        <span className="w-fit rounded-full bg-gold-400 px-2.5 py-0.5 text-xs font-semibold text-gold-ink">{slide.tag}</span>
-        <p className="font-display text-[1.375rem] leading-[1.2] text-gold-300">{slide.title}</p>
-        <p className="text-sm leading-snug text-cream">{slide.body}</p>
+        <span className="w-fit rounded-full bg-gold-400 px-2.5 py-0.5 text-xs font-semibold text-gold-ink">{t(slide.tag)}</span>
+        <p className="gold-type font-display text-[1.375rem] leading-[1.2] font-bold">{t(slide.title)}</p>
+        <p className="text-sm leading-snug text-cream">{t(slide.body)}</p>
         <span className="mt-1 inline-flex w-fit items-center gap-1 rounded-full bg-cream px-3 py-1 text-[0.8125rem] font-semibold text-ruby-800">
-          {slide.cta}
+          {t(slide.cta)}
           <ChevronRight className="size-3.5" aria-hidden />
         </span>
       </div>

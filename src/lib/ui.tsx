@@ -2,7 +2,7 @@
 
 import { createContext, use, useMemo, useState, type ReactNode } from "react";
 
-export type SheetName = "auth" | "contact" | "account";
+export type SheetName = "auth" | "contact" | "account" | "language";
 export type AuthMode = "login" | "register";
 
 type UIContextValue = {
@@ -14,6 +14,7 @@ type UIContextValue = {
   setAuthMode: (mode: AuthMode) => void;
   openContact: () => void;
   openAccount: () => void;
+  openLanguage: () => void;
   closeSheet: () => void;
 };
 
@@ -37,6 +38,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
       setAuthMode,
       openContact: () => setSheet("contact"),
       openAccount: () => setSheet("account"),
+      openLanguage: () => setSheet("language"),
       closeSheet: () => setSheet(null),
     }),
     [sheet, authMode, authSession],

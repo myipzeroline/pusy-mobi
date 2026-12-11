@@ -1,33 +1,62 @@
 "use client";
 
-import { Coins, Flame, LoaderCircle, Play, Search, Sparkles, X, type LucideIcon } from "lucide-react";
-import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { GAMES, type Game, type GameTag } from "@/lib/data";
+import { LoaderCircle, Play, Search, X } from "lucide-react";
+import Image from "next/image";
+import { useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
+import objPalace from "@/assets/art/obj-palace.webp";
+import sceneJackpot from "@/assets/art/scene-jackpot.webp";
+import { useI18n } from "@/i18n/client";
+import { GAMES, type Game } from "@/lib/data";
 import { cx, formatMoney, wait } from "@/lib/format";
 import { useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
-import { Emoji } from "../emoji";
+import { GameIcon, type GameIconName } from "../game-icon";
+import { GameThumb } from "../game-thumb";
+import { Mascot } from "../mascot";
 import { SectionHeading } from "../section-heading";
 import { Sheet } from "../sheet";
 
 const FILTERS = [
-  { id: "hot", label: "ยอดนิยม", emoji: "fire" },
-  { id: "new", label: "มาใหม่", emoji: "sparkles" },
-  { id: "jackpot", label: "แจ็คพอต", emoji: "money-bag" },
-  { id: "all", label: "ทั้งหมด", emoji: "cat-face" },
-] as const;
+  { id: "hot", label: "ยอดนิยม", icon: "fire" },
+  { id: "new", label: "มาใหม่", icon: "sparkle" },
+  { id: "jackpot", label: "แจ็คพอต", icon: "money-bag" },
+  { id: "all", label: "ทั้งหมด", icon: "lucky-cat" },
+] as const satisfies ReadonlyArray<{ id: string; label: string; icon: GameIconName }>;
 
 type FilterId = (typeof FILTERS)[number]["id"];
 
-const BADGES: Record<GameTag, { label: string; className: string; Icon: LucideIcon }> = {
-  jackpot: { label: "แจ็คพอต", className: "bg-gold-400 text-gold-ink", Icon: Coins },
-  new: { label: "ใหม่", className: "bg-jade text-velvet-950", Icon: Sparkles },
-  hot: { label: "ฮิต", className: "bg-ruby-600 text-cream", Icon: Flame },
-};
-
-const BADGE_PRIORITY: GameTag[] = ["jackpot", "new", "hot"];
-
 const hueStyle = (hue: number) => ({ "--h": hue }) as CSSProperties;
+
+/*
+ * The popular tab shows its games in a fresh random order on every visit. The seed is drawn once
+ * per page load in the browser; the server (and hydration) use the catalogue order, then the
+ * shuffled order takes over, below the fold, before the player scrolls to it.
+ */
+const VISIT_SEED = typeof window === "undefined" ? null : Math.floor(Math.random() * 2 ** 31);
+const subscribeNothing = () => () => {};
+const useVisitSeed = () =>
+  useSyncExternalStore(
+    subscribeNothing,
+    () => VISIT_SEED,
+    () => null,
+  );
+
+/** Fisher-Yates driven by a small seeded generator (mulberry32), so the order is stable within a visit. */
+function shuffled<T>(items: readonly T[], seed: number): T[] {
+  const out = items.slice();
+  let state = seed;
+  const random = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 export function GameLobby() {
   const baseId = useId();
@@ -35,17 +64,24 @@ export function GameLobby() {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Game | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const { t } = useI18n();
 
   const trimmed = query.trim();
   const searching = trimmed.length > 0;
 
+  const seed = useVisitSeed();
   const games = useMemo(() => {
     if (searching) {
       const needle = trimmed.toLowerCase();
-      return GAMES.filter((game) => game.name.toLowerCase().includes(needle) || game.blurb.includes(trimmed));
+      // Names are English; descriptions are searched in the language on screen.
+      return GAMES.filter(
+        (game) => game.name.toLowerCase().includes(needle) || t(game.blurb).toLowerCase().includes(needle),
+      );
     }
-    return filter === "all" ? GAMES : GAMES.filter((game) => game.tags.includes(filter));
-  }, [filter, searching, trimmed]);
+    if (filter === "all") return GAMES;
+    const list = GAMES.filter((game) => game.tags.includes(filter));
+    return filter === "hot" && seed !== null ? shuffled(list, seed) : list;
+  }, [filter, searching, trimmed, seed, t]);
 
   function selectFilter(id: FilterId) {
     setFilter(id);
@@ -75,14 +111,15 @@ export function GameLobby() {
       <SectionHeading
         id={`${baseId}-title`}
         emoji="slot-machine"
-        aside={<span className="text-sm text-dust">{GAMES.length} เกม</span>}
+        art={objPalace}
+        aside={<span className="text-sm text-mist">{t("{count} เกม", { count: GAMES.length })}</span>}
       >
-        เกม pussy888
+        {t("เกม pussy888")}
       </SectionHeading>
 
       <div role="search" className="relative mt-4">
         <label htmlFor={`${baseId}-q`} className="sr-only">
-          ค้นหาเกม
+          {t("ค้นหาเกม")}
         </label>
         <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-dust" aria-hidden />
         <input
@@ -90,7 +127,7 @@ export function GameLobby() {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="ค้นหาเกม เช่น Great Blue หรือ ช้าง"
+          placeholder={t("ค้นหาเกม เช่น Buffalo Blitz")}
           autoComplete="off"
           enterKeyHint="search"
           className="field-input pr-12 pl-12 [&::-webkit-search-cancel-button]:hidden"
@@ -100,14 +137,14 @@ export function GameLobby() {
             type="button"
             onClick={() => setQuery("")}
             className="absolute top-1/2 right-0.5 grid size-11 -translate-y-1/2 place-items-center rounded-xl text-mist hover:text-cream"
-            aria-label="ล้างคำค้นหา"
+            aria-label={t("ล้างคำค้นหา")}
           >
             <X className="size-5" aria-hidden />
           </button>
         ) : null}
       </div>
 
-      <div role="tablist" aria-label="หมวดเกม" className="mt-3 grid grid-cols-4 gap-2">
+      <div role="tablist" aria-label={t("หมวดเกม")} className="mt-3 grid grid-cols-4 gap-2">
         {FILTERS.map((item, i) => {
           const selectedTab = !searching && filter === item.id;
           return (
@@ -131,15 +168,15 @@ export function GameLobby() {
                   : "border-velvet-700 bg-velvet-900 text-mist hover:border-velvet-600 hover:text-cream",
               )}
             >
-              <Emoji
-                name={item.emoji}
+              <GameIcon
+                name={item.icon}
                 size={36}
                 className={cx(
                   "w-8 transition-[translate,scale] duration-300 ease-out-quart",
                   selectedTab ? "-translate-y-0.5 scale-115" : "group-hover:-translate-y-0.5",
                 )}
               />
-              {item.label}
+              {t(item.label)}
             </button>
           );
         })}
@@ -147,8 +184,14 @@ export function GameLobby() {
 
       <div id={`${baseId}-panel`} role="tabpanel" aria-labelledby={`${baseId}-tab-${filter}`} className="mt-4">
         <p aria-live="polite" className={searching && games.length > 0 ? "mb-3 text-sm text-mist" : "sr-only"}>
-          {searching ? (games.length > 0 ? `พบ ${games.length} เกม` : `ไม่พบเกมที่ตรงกับ ${trimmed}`) : ""}
+          {searching ? (games.length > 0 ? t("พบ {count} เกม", { count: games.length }) : t("ไม่พบเกมที่ตรงกับ {query}", { query: trimmed })) : ""}
         </p>
+        {!searching && filter === "jackpot" ? (
+          // The jackpot shelf opens under a marquee sign, the way a casino floor marks its progressive bank
+          <div className="jackpot-banner">
+            <Image src={sceneJackpot} alt="" fill sizes="(min-width: 30rem) 28rem, 92vw" placeholder="blur" draggable={false} className="object-cover" />
+          </div>
+        ) : null}
         {games.length > 0 ? (
           <ul key={`${filter}-${trimmed}`} className="grid grid-cols-3 gap-x-3 gap-y-4">
             {games.map((game, i) => (
@@ -168,34 +211,26 @@ export function GameLobby() {
 }
 
 function GameCard({ game, onOpen }: { game: Game; onOpen: (game: Game) => void }) {
-  const tag = BADGE_PRIORITY.find((t) => game.tags.includes(t));
-  const badge = tag ? BADGES[tag] : null;
-
   return (
     <button type="button" onClick={() => onOpen(game)} className="game-card group block w-full text-left">
-      <span className="game-art block aspect-[4/5]" style={hueStyle(game.hue)}>
-        <Emoji
-          name={game.art}
-          size={96}
-          className="game-emoji absolute top-[42%] left-1/2 w-[70%] -translate-x-1/2 -translate-y-1/2 drop-shadow-[0_0.5rem_0.75rem_oklch(0.08_0.03_20/0.55)]"
+      {/* Covers carry their own title art (some with HOT/NEW ribbons), so nothing sits on them and the name goes below */}
+      <span className="game-art block aspect-[3/4]" style={hueStyle(game.hue)}>
+        <Image
+          src={game.image}
+          alt=""
+          fill
+          sizes="(min-width: 30rem) 9rem, 30vw"
+          draggable={false}
+          className="game-photo object-cover"
         />
-        {badge ? (
-          <span
-            className={cx(
-              "absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[0.6875rem] leading-tight font-semibold",
-              badge.className,
-            )}
-          >
-            <badge.Icon className="size-3" aria-hidden />
-            {badge.label}
-          </span>
-        ) : null}
-        <span className="game-name absolute inset-x-0 bottom-0 line-clamp-2 px-2 pt-5 pb-2 text-[0.8125rem] leading-tight font-semibold text-cream">
-          {game.name}
-        </span>
+      </span>
+      <span className="mt-1.5 block truncate px-0.5 text-[0.8125rem] leading-snug font-semibold text-cream">
+        {game.name}
       </span>
       <span className="mt-1.5 flex items-center justify-between gap-1 px-0.5 text-xs text-dust">
-        <span className="tabular-nums">RTP {game.rtp.toFixed(1)}%</span>
+        <span className="tabular-nums">
+          RTP <span className="font-semibold text-gold-300">{game.rtp.toFixed(1)}%</span>
+        </span>
         <VolatilityBars level={game.volatility} />
       </span>
     </button>
@@ -206,10 +241,12 @@ const VOLATILITY_LEVEL: Record<Game["volatility"], number> = { "ต่ำ": 1, "
 
 /** Three rising bars, filled by volatility. Text alternative carries the meaning. */
 function VolatilityBars({ level }: { level: Game["volatility"] }) {
+  const { t } = useI18n();
   const filled = VOLATILITY_LEVEL[level];
+  const label = t("ความผันผวน{level}", { level: t(level) });
   return (
-    <span className="flex items-end gap-[2px]" title={`ความผันผวน${level}`}>
-      <span className="sr-only">ความผันผวน{level}</span>
+    <span className="flex items-end gap-[2px]" title={label}>
+      <span className="sr-only">{label}</span>
       {[0.375, 0.5625, 0.75].map((height, i) => (
         <span
           key={height}
@@ -223,12 +260,13 @@ function VolatilityBars({ level }: { level: Game["volatility"] }) {
 }
 
 function EmptySearch({ query, onPick }: { query: string; onPick: (game: Game) => void }) {
+  const { t } = useI18n();
   const picks = GAMES.filter((game) => game.tags.includes("hot")).slice(0, 3);
   return (
     <div className="rounded-3xl border border-dashed border-velvet-700 px-4 py-8 text-center">
-      <Emoji name="cat-face" size={56} className="mx-auto w-14" />
-      <p className="mt-3 font-semibold text-cream">ไม่พบเกม “{query}”</p>
-      <p className="mt-1 text-sm text-mist">ลองพิมพ์ชื่อเกมภาษาอังกฤษ หรือเลือกเกมยอดนิยมด้านล่าง</p>
+      <Mascot mood="wow" size={60} />
+      <p className="mt-2 font-semibold text-cream">{t("ไม่พบเกม “{query}”", { query })}</p>
+      <p className="mt-1 text-sm text-mist">{t("ลองพิมพ์ชื่อเกมภาษาอังกฤษ หรือเลือกเกมยอดนิยมด้านล่าง")}</p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         {picks.map((game) => (
           <button
@@ -237,7 +275,7 @@ function EmptySearch({ query, onPick }: { query: string; onPick: (game: Game) =>
             onClick={() => onPick(game)}
             className="inline-flex min-h-11 items-center gap-2 rounded-full border border-velvet-700 bg-velvet-900 py-1 pr-4 pl-1.5 text-sm text-cream transition-colors hover:border-gold-600"
           >
-            <Emoji name={game.art} size={28} className="w-7" />
+            <GameThumb image={game.image} size={28} className="w-7" />
             {game.name}
           </button>
         ))}
@@ -250,6 +288,7 @@ function GameSheet({ game, onClose }: { game: Game | null; onClose: () => void }
   const titleId = useId();
   const { member } = useAppState();
   const { openAuth } = useUI();
+  const { t } = useI18n();
   const [shown, setShown] = useState<Game | null>(game);
   const [launch, setLaunch] = useState<"idle" | "loading" | "demo">("idle");
 
@@ -270,30 +309,38 @@ function GameSheet({ game, onClose }: { game: Game | null; onClose: () => void }
       {shown ? (
         <>
           <div className="game-art relative aspect-[16/9] w-full" style={hueStyle(shown.hue)}>
-            <Emoji
-              name={shown.art}
-              size={160}
-              className="float-soft absolute top-1/2 left-1/2 w-36 -translate-x-1/2 -translate-y-1/2 drop-shadow-[0_0.75rem_1rem_oklch(0.08_0.03_20/0.6)]"
+            <Image
+              src={shown.image}
+              alt=""
+              width={300}
+              height={400}
+              sizes="8rem"
+              draggable={false}
+              className="absolute top-1/2 left-1/2 aspect-[3/4] h-[86%] w-auto -translate-x-1/2 -translate-y-1/2 rounded-xl object-cover shadow-[0_0.75rem_1.5rem_oklch(0.08_0.03_20/0.6)]"
             />
           </div>
-          <p className="mt-4 text-mist">{shown.blurb}</p>
+          <p className="mt-4 text-mist">{t(shown.blurb)}</p>
           <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-velvet-700 py-4 text-sm">
             <div>
-              <dt className="text-dust">อัตราจ่าย (RTP)</dt>
+              <dt className="text-dust">{t("อัตราจ่าย (RTP)")}</dt>
               <dd className="mt-0.5 font-semibold text-cream tabular-nums">{shown.rtp.toFixed(1)}%</dd>
             </div>
             <div>
-              <dt className="text-dust">ความผันผวน</dt>
-              <dd className="mt-0.5 font-semibold text-cream">{shown.volatility}</dd>
+              <dt className="text-dust">{t("ความผันผวน")}</dt>
+              <dd className="mt-0.5 font-semibold text-cream">{t(shown.volatility)}</dd>
             </div>
-            <div>
-              <dt className="text-dust">ชนะสูงสุด</dt>
-              <dd className="mt-0.5 font-semibold text-gold-300 tabular-nums">x{formatMoney(shown.maxWin, 0)}</dd>
-            </div>
-            <div>
-              <dt className="text-dust">รูปแบบ</dt>
-              <dd className="mt-0.5 font-semibold text-cream">{shown.lines}</dd>
-            </div>
+            {shown.maxWin !== undefined ? (
+              <div>
+                <dt className="text-dust">{t("ชนะสูงสุด")}</dt>
+                <dd className="mt-0.5 font-semibold text-gold-300 tabular-nums">x{formatMoney(shown.maxWin, 0)}</dd>
+              </div>
+            ) : null}
+            {shown.lines ? (
+              <div>
+                <dt className="text-dust">{t("รูปแบบ")}</dt>
+                <dd className="mt-0.5 font-semibold text-cream">{t(shown.lines)}</dd>
+              </div>
+            ) : null}
           </dl>
 
           {member ? (
@@ -306,12 +353,12 @@ function GameSheet({ game, onClose }: { game: Game | null; onClose: () => void }
               {launch === "loading" ? (
                 <>
                   <LoaderCircle className="size-5 animate-spin" aria-hidden />
-                  กำลังเปิดเกม…
+                  {t("กำลังเปิดเกม…")}
                 </>
               ) : (
                 <>
                   <Play className="size-5" aria-hidden />
-                  เข้าเล่น {shown.name}
+                  {t("เข้าเล่น {game}", { game: shown.name })}
                 </>
               )}
             </button>
@@ -324,12 +371,12 @@ function GameSheet({ game, onClose }: { game: Game | null; onClose: () => void }
               }}
               className="btn btn-lg btn-ruby gloss mt-5 w-full"
             >
-              เข้าสู่ระบบเพื่อเล่น
+              {t("เข้าสู่ระบบเพื่อเล่น")}
             </button>
           )}
 
           <p role="status" className={launch === "demo" ? "mt-3 rounded-2xl bg-velvet-850 px-4 py-3 text-sm text-mist" : "sr-only"}>
-            {launch === "demo" ? "ตอนนี้เป็นข้อมูลตัวอย่าง ยังไม่ได้เชื่อมต่อระบบเกม pussy888 เมื่อเชื่อม API แล้วปุ่มนี้จะเปิดเกมทันที" : ""}
+            {launch === "demo" ? t("ตอนนี้เป็นข้อมูลตัวอย่าง ยังไม่ได้เชื่อมต่อระบบเกม pussy888 เมื่อเชื่อม API แล้วปุ่มนี้จะเปิดเกมทันที") : ""}
           </p>
         </>
       ) : null}

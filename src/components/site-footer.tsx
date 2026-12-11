@@ -1,24 +1,33 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
+import Image from "next/image";
 import { useId } from "react";
+import sceneSkyline from "@/assets/art/scene-skyline.webp";
 import { cx } from "@/lib/format";
+import { useI18n } from "@/i18n/client";
 import { setUserReducedMotion, useUserReducedMotion } from "@/lib/motion";
 import { SITE } from "@/lib/site";
 import { useUI } from "@/lib/ui";
+import { LanguageRow } from "./language-switcher";
 
 export function SiteFooter() {
   const { openContact } = useUI();
   const reduced = useUserReducedMotion();
   const motionLabelId = useId();
+  const { t } = useI18n();
 
   return (
-    <footer className="mt-12 border-t border-velvet-800 bg-velvet-900 px-4 pt-8 pb-[calc(7rem+env(safe-area-inset-bottom))] text-sm text-mist">
+    <footer className="mt-12 bg-[linear-gradient(180deg,var(--color-velvet-950),var(--color-velvet-900)_5.5rem)] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] text-sm text-mist">
+      {/* The lobby closes on its night skyline: palaces under the moon, city lights glowing down into the footer */}
+      <div className="footer-skyline" aria-hidden>
+        <Image src={sceneSkyline} alt="" fill sizes="(min-width: 30rem) 34rem, 140vw" placeholder="blur" draggable={false} className="object-cover" />
+      </div>
       <p className="wordmark text-[1.375rem]">
         pussy<span className="kh">kh</span>
       </p>
       <p className="mt-2 max-w-[36ch]">
-        เว็บเกม pussy888 สมัครด้วยเบอร์มือถือ ฝาก-ถอนอัตโนมัติ มีแอดมินดูแลตลอด 24 ชั่วโมง
+        {t("เว็บเกม pussy888 สมัครด้วยเบอร์มือถือ ฝาก-ถอนอัตโนมัติ มีแอดมินดูแลตลอด 24 ชั่วโมง")}
       </p>
 
       <div className="mt-5 flex items-start gap-3 rounded-2xl border border-velvet-700 p-3">
@@ -26,17 +35,21 @@ export function SiteFooter() {
           18+
         </span>
         <p>
-          สำหรับผู้มีอายุ 18 ปีขึ้นไปเท่านั้น เล่นอย่างมีสติ กำหนดงบก่อนเล่นทุกครั้ง และหยุดพักเมื่อรู้สึกว่าเล่นมากเกินไป
+          {t(
+            "สำหรับผู้มีอายุ 18 ปีขึ้นไปเท่านั้น เล่นอย่างมีสติ กำหนดงบก่อนเล่นทุกครั้ง และหยุดพักเมื่อรู้สึกว่าเล่นมากเกินไป",
+          )}
         </p>
       </div>
 
       <div className="mt-4 divide-y divide-velvet-800">
+        <LanguageRow />
+
         <button
           type="button"
           onClick={openContact}
           className="flex min-h-12 w-full items-center justify-between gap-3 text-left transition-colors hover:text-cream"
         >
-          <span>ติดต่อแอดมิน</span>
+          <span>{t("ติดต่อแอดมิน")}</span>
           <span className="flex items-center gap-1 text-cream">
             LINE {SITE.lineId}
             <ChevronRight className="size-4 text-dust" aria-hidden />
@@ -44,7 +57,7 @@ export function SiteFooter() {
         </button>
 
         <label className="flex min-h-12 cursor-pointer items-center justify-between gap-3">
-          <span id={motionLabelId}>ลดภาพเคลื่อนไหว</span>
+          <span id={motionLabelId}>{t("ลดภาพเคลื่อนไหว")}</span>
           <button
             type="button"
             role="switch"

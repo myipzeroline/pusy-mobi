@@ -3,6 +3,8 @@
 import { Check, Lock } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import objCalendar from "@/assets/art/obj-calendar.webp";
+import { useI18n } from "@/i18n/client";
 import { burst, originOf } from "@/lib/confetti";
 import { CHECKIN_REWARDS } from "@/lib/data";
 import { cx } from "@/lib/format";
@@ -28,6 +30,7 @@ export function DailyCheckin() {
   const today = useToday();
   const yesterday = useYesterday();
   const reduced = useReducedMotion();
+  const { t, rich } = useI18n();
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [popped, setPopped] = useState<number | null>(null);
 
@@ -47,8 +50,8 @@ export function DailyCheckin() {
     if (tile && !reduced) {
       void burst(originOf(tile, 0.4), { particleCount: 36, spread: 60, startVelocity: 20, scalar: 0.7 });
     }
-    toast.success(`รับเครดิต ฿${reward} แล้ว`, {
-      description: index === cycle - 1 ? "ครบ 7 วัน พรุ่งนี้เริ่มรอบใหม่" : "เช็คอินต่อเนื่องครบ 7 วันรับกล่องสุ่ม ฿100",
+    toast.success(t("รับเครดิต ฿{amount} แล้ว", { amount: reward }), {
+      description: index === cycle - 1 ? t("ครบ 7 วัน พรุ่งนี้เริ่มรอบใหม่") : t("เช็คอินต่อเนื่องครบ 7 วันรับกล่องสุ่ม ฿100"),
     });
   }
 
@@ -59,19 +62,18 @@ export function DailyCheckin() {
       <SectionHeading
         id={titleId}
         emoji="spiral-calendar"
+        art={objCalendar}
         aside={
           <span className="text-sm text-mist">
-            {member ? (
-              <>
-                ต่อเนื่อง <strong className="font-semibold text-gold-300 tabular-nums">{streakNow}</strong> วัน
-              </>
-            ) : (
-              "สมาชิกรับเครดิตฟรีทุกวัน"
-            )}
+            {member
+              ? rich("ต่อเนื่อง {days} วัน", {
+                  days: <strong className="font-semibold text-gold-300 tabular-nums">{streakNow}</strong>,
+                })
+              : t("สมาชิกรับเครดิตฟรีทุกวัน")}
           </span>
         }
       >
-        เช็คอินรายวัน
+        {t("เช็คอินรายวัน")}
       </SectionHeading>
 
       <ol className="mt-4 grid grid-cols-4 gap-2">
@@ -90,7 +92,7 @@ export function DailyCheckin() {
                 type="button"
                 disabled={state !== "today"}
                 onClick={() => claim(i)}
-                aria-label={`วันที่ ${i + 1} เครดิต ${reward} บาท ${STATE_LABEL[state]}`}
+                aria-label={t("วันที่ {day} เครดิต {amount} บาท {state}", { day: i + 1, amount: reward, state: t(STATE_LABEL[state]) })}
                 className={cx(
                   "relative flex h-full min-h-[6.5rem] w-full flex-col items-center justify-center gap-1 rounded-2xl border p-2 text-center transition-colors",
                   state === "today" && "ring-pulse border-gold-400 bg-ruby-800 hover:bg-ruby-700",
@@ -99,7 +101,7 @@ export function DailyCheckin() {
                 )}
               >
                 <span className={cx("text-xs", state === "today" ? "text-gold-200" : "text-mist")}>
-                  {state === "today" ? "วันนี้" : `วันที่ ${i + 1}`}
+                  {state === "today" ? t("วันนี้") : t("วันที่ {day}", { day: i + 1 })}
                 </span>
                 <Emoji
                   name={finalDay ? "wrapped-gift" : "coin"}
@@ -117,10 +119,10 @@ export function DailyCheckin() {
                   )}
                 >
                   ฿{reward}
-                  {finalDay ? <span className="font-normal text-mist"> กล่องสุ่ม</span> : null}
+                  {finalDay ? <span className="font-normal text-mist"> {t("กล่องสุ่ม")}</span> : null}
                 </span>
                 {state === "today" ? (
-                  <span className="rounded-full bg-gold-400 px-2 text-[0.6875rem] font-semibold text-gold-ink">กดรับ</span>
+                  <span className="rounded-full bg-gold-400 px-2 text-[0.6875rem] font-semibold text-gold-ink">{t("กดรับ")}</span>
                 ) : null}
                 {state === "claimed" ? (
                   <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-jade text-velvet-950">
