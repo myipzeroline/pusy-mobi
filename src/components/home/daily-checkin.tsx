@@ -6,12 +6,13 @@ import { toast } from "sonner";
 import objCalendar from "@/assets/art/obj-calendar.webp";
 import { useI18n } from "@/i18n/client";
 import { burst, originOf } from "@/lib/confetti";
-import { CHECKIN_REWARDS } from "@/lib/data";
-import { cx } from "@/lib/format";
+import { cx, formatMoney } from "@/lib/format";
 import { useReducedMotion } from "@/lib/motion";
-import { appActions, checkinView, useAppState } from "@/lib/store";
-import { useToday, useYesterday } from "@/lib/time";
+import { useSiteInfo } from "@/lib/site-info";
+import { setMember, useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
+import { checkinAction } from "@/server/actions";
+import { DEFAULT_ACTIVITIES } from "@/server/rules/activities";
 import { Emoji } from "../emoji";
 import { SectionHeading } from "../section-heading";
 
@@ -23,39 +24,58 @@ const STATE_LABEL: Record<TileState, string> = {
   locked: "ยังไม่ถึงวัน",
 };
 
+/**
+ * Seven days in a row earn the points staff set on /activities; the streak restarts after a missed day.
+ * Always on the page: guests see it as it plays and any press asks them to log in; signed-in members
+ * see the real state (closed while staff have it switched off).
+ */
 export function DailyCheckin() {
   const titleId = useId();
+  const site = useSiteInfo();
   const { member } = useAppState();
   const { openAuth } = useUI();
-  const today = useToday();
-  const yesterday = useYesterday();
   const reduced = useReducedMotion();
-  const { t, rich } = useI18n();
+  const { t, rich, href } = useI18n();
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [popped, setPopped] = useState<number | null>(null);
+  const [pending, setPending] = useState(false);
 
-  const cycle = CHECKIN_REWARDS.length;
-  const view = checkinView(member?.checkin ?? null, today, yesterday, cycle);
+  // The back office's defaults stand in when the settings could not be read.
+  const rules = site?.checkin ?? DEFAULT_ACTIVITIES.checkin;
+  const open = rules.enabled;
+  const closedForMember = member !== null && !open;
 
-  function claim(index: number) {
+  const rewards = rules.rewards;
+  const cycle = rewards.length;
+  const c = member?.checkin;
+  const todayIndex = c ? c.day - 1 : 0;
+  const claimedCount = c ? (c.claimedToday ? c.day : c.day - 1) : 0;
+  const needsDeposit = open && !!c && c.missing > 0;
+
+  async function claim(index: number) {
     if (!member) {
-      openAuth("register");
+      openAuth("login");
       return;
     }
-    if (!today || !yesterday || view.claimedToday || index !== view.todayIndex) return;
-    const reward = CHECKIN_REWARDS[index];
-    appActions.claimCheckin(today, yesterday, reward);
-    setPopped(index);
-    const tile = tileRefs.current[index];
-    if (tile && !reduced) {
-      void burst(originOf(tile, 0.4), { particleCount: 36, spread: 60, startVelocity: 20, scalar: 0.7 });
+    if (!open || !c || c.claimedToday || index !== todayIndex || needsDeposit || pending) return;
+    setPending(true);
+    try {
+      const r = await checkinAction();
+      if (!r.ok) {
+        toast.error(t(r.message, r.vars));
+        return;
+      }
+      setMember(r.member);
+      setPopped(index);
+      const tile = tileRefs.current[index];
+      if (tile && !reduced) void burst(originOf(tile, 0.4), { particleCount: 36, spread: 60, startVelocity: 20, scalar: 0.7 });
+      toast.success(t("รับ {n} แต้มแล้ว", { n: r.data.points }), {
+        description: index === cycle - 1 ? t("ครบ 7 วัน พรุ่งนี้เริ่มรอบใหม่") : t("ใช้แต้มหมุนกงล้อหรือแลกเครดิตได้"),
+      });
+    } finally {
+      setPending(false);
     }
-    toast.success(t("รับเครดิต ฿{amount} แล้ว", { amount: reward }), {
-      description: index === cycle - 1 ? t("ครบ 7 วัน พรุ่งนี้เริ่มรอบใหม่") : t("เช็คอินต่อเนื่องครบ 7 วันรับกล่องสุ่ม ฿100"),
-    });
   }
-
-  const streakNow = member ? view.claimedCount : 0;
 
   return (
     <section id="checkin" aria-labelledby={titleId} className="scroll-mt-32 px-4 pt-10">
@@ -66,20 +86,34 @@ export function DailyCheckin() {
         aside={
           <span className="text-sm text-mist">
             {member
-              ? rich("ต่อเนื่อง {days} วัน", {
-                  days: <strong className="font-semibold text-gold-300 tabular-nums">{streakNow}</strong>,
-                })
-              : t("สมาชิกรับเครดิตฟรีทุกวัน")}
+              ? rich("ต่อเนื่อง {days} วัน", { days: <strong className="font-semibold text-gold-300 tabular-nums">{claimedCount}</strong> })
+              : t("สมาชิกรับแต้มฟรีทุกวัน")}
           </span>
         }
       >
         {t("เช็คอินรายวัน")}
       </SectionHeading>
 
+      {closedForMember ? (
+        <p className="mt-3 rounded-2xl border border-velvet-700 bg-velvet-900 px-4 py-3 text-sm text-mist">{t("เช็คอินปิดอยู่ชั่วคราว")}</p>
+      ) : null}
+
+      {needsDeposit ? (
+        <p className="mt-3 rounded-2xl border border-gold-700 bg-velvet-900 px-4 py-3 text-sm text-mist">
+          {rich("ฝากเงินอีก {amount} ภายใน {days} วัน เพื่อเช็คอินวันนี้", {
+            amount: <strong className="font-semibold text-gold-300 tabular-nums">฿{formatMoney(c!.missing / 100, 0)}</strong>,
+            days: rules.withinDays,
+          })}{" "}
+          <a href={href("/wallet#deposit")} className="font-semibold text-gold-300 underline underline-offset-4">
+            {t("ฝากเงิน")}
+          </a>
+        </p>
+      ) : null}
+
       <ol className="mt-4 grid grid-cols-4 gap-2">
-        {CHECKIN_REWARDS.map((reward, i) => {
-          const claimed = member !== null && i < view.claimedCount;
-          const isToday = !claimed && i === view.todayIndex && !(member && view.claimedToday);
+        {rewards.map((points, i) => {
+          const claimed = member !== null && i < claimedCount;
+          const isToday = !claimed && i === todayIndex && !(c?.claimedToday ?? false) && !needsDeposit && !closedForMember;
           const state: TileState = claimed ? "claimed" : isToday ? "today" : "locked";
           const finalDay = i === cycle - 1;
 
@@ -90,9 +124,9 @@ export function DailyCheckin() {
                   tileRefs.current[i] = el;
                 }}
                 type="button"
-                disabled={state !== "today"}
+                disabled={member ? state !== "today" || pending : false}
                 onClick={() => claim(i)}
-                aria-label={t("วันที่ {day} เครดิต {amount} บาท {state}", { day: i + 1, amount: reward, state: t(STATE_LABEL[state]) })}
+                aria-label={t("วันที่ {day} {points} แต้ม {state}", { day: i + 1, points, state: t(STATE_LABEL[state]) })}
                 className={cx(
                   "relative flex h-full min-h-[6.5rem] w-full flex-col items-center justify-center gap-1 rounded-2xl border p-2 text-center transition-colors",
                   state === "today" && "ring-pulse border-gold-400 bg-ruby-800 hover:bg-ruby-700",
@@ -106,37 +140,28 @@ export function DailyCheckin() {
                 <Emoji
                   name={finalDay ? "wrapped-gift" : "coin"}
                   size={finalDay ? 48 : 32}
-                  className={cx(
-                    finalDay ? "w-12" : "w-8",
-                    state === "claimed" && "opacity-45 grayscale-[40%]",
-                    popped === i && "coin-pop",
-                  )}
+                  className={cx(finalDay ? "w-12" : "w-8", state === "claimed" && "opacity-45 grayscale-[40%]", popped === i && "coin-pop")}
                 />
-                <span
-                  className={cx(
-                    "text-sm font-semibold tabular-nums",
-                    state === "locked" ? "text-mist" : "text-gold-300",
-                  )}
-                >
-                  ฿{reward}
-                  {finalDay ? <span className="font-normal text-mist"> {t("กล่องสุ่ม")}</span> : null}
+                <span className={cx("text-sm font-semibold tabular-nums", state === "locked" ? "text-mist" : "text-gold-300")}>
+                  {t("{n} แต้ม", { n: points })}
                 </span>
-                {state === "today" ? (
-                  <span className="rounded-full bg-gold-400 px-2 text-[0.6875rem] font-semibold text-gold-ink">{t("กดรับ")}</span>
-                ) : null}
+                {state === "today" ? <span className="rounded-full bg-gold-400 px-2 text-[0.6875rem] font-semibold text-gold-ink">{t("กดรับ")}</span> : null}
                 {state === "claimed" ? (
                   <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-jade text-velvet-950">
                     <Check className="size-3.5" strokeWidth={3} aria-hidden />
                   </span>
                 ) : null}
-                {state === "locked" ? (
-                  <Lock className="absolute top-2 right-2 size-3.5 text-dust" aria-hidden />
-                ) : null}
+                {state === "locked" ? <Lock className="absolute top-2 right-2 size-3.5 text-dust" aria-hidden /> : null}
               </button>
             </li>
           );
         })}
       </ol>
+      {rules.requireDeposit ? (
+        <p className="mt-3 text-xs text-dust">
+          {t("เช็คอินได้เมื่อมียอดฝากรวมอย่างน้อย ฿{amount} ใน {days} วันล่าสุด", { amount: formatMoney(rules.minDeposit / 100, 0), days: rules.withinDays })}
+        </p>
+      ) : null}
     </section>
   );
 }

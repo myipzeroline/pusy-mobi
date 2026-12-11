@@ -8,14 +8,19 @@ import { cx } from "@/lib/format";
 import { useI18n } from "@/i18n/client";
 import { setUserReducedMotion, useUserReducedMotion } from "@/lib/motion";
 import { SITE } from "@/lib/site";
+import { useSiteInfo } from "@/lib/site-info";
 import { useUI } from "@/lib/ui";
 import { LanguageRow } from "./language-switcher";
+import { BrandMark } from "./brand-mark";
 
 export function SiteFooter() {
   const { openContact } = useUI();
   const reduced = useUserReducedMotion();
   const motionLabelId = useId();
   const { t } = useI18n();
+  const site = useSiteInfo();
+  const lineId = site?.lineId || SITE.lineId;
+  const brandName = site?.brand.name ?? SITE.name;
 
   return (
     <footer className="mt-12 bg-[linear-gradient(180deg,var(--color-velvet-950),var(--color-velvet-900)_5.5rem)] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] text-sm text-mist">
@@ -24,10 +29,10 @@ export function SiteFooter() {
         <Image src={sceneSkyline} alt="" fill sizes="(min-width: 30rem) 34rem, 140vw" placeholder="blur" draggable={false} className="object-cover" />
       </div>
       <p className="wordmark text-[1.375rem]">
-        pussy<span className="kh">kh</span>
+        <BrandMark logoClassName="h-9" />
       </p>
       <p className="mt-2 max-w-[36ch]">
-        {t("เว็บเกม pussy888 สมัครด้วยเบอร์มือถือ ฝาก-ถอนอัตโนมัติ มีแอดมินดูแลตลอด 24 ชั่วโมง")}
+        {site?.brand.tagline ?? t("เว็บเกม pussy888 สมัครด้วยเบอร์มือถือ ฝาก-ถอนอัตโนมัติ มีแอดมินดูแลตลอด 24 ชั่วโมง")}
       </p>
 
       <div className="mt-5 flex items-start gap-3 rounded-2xl border border-velvet-700 p-3">
@@ -51,7 +56,7 @@ export function SiteFooter() {
         >
           <span>{t("ติดต่อแอดมิน")}</span>
           <span className="flex items-center gap-1 text-cream">
-            LINE {SITE.lineId}
+            LINE {lineId}
             <ChevronRight className="size-4 text-dust" aria-hidden />
           </span>
         </button>
@@ -79,7 +84,7 @@ export function SiteFooter() {
         </label>
       </div>
 
-      <p className="mt-6 text-xs text-dust">© 2026 {SITE.name}</p>
+      <p className="mt-6 text-xs text-dust">© 2026 {brandName}</p>
     </footer>
   );
 }

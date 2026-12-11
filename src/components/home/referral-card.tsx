@@ -5,9 +5,9 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import objMegaphone from "@/assets/art/obj-megaphone.webp";
 import { useI18n } from "@/i18n/client";
-import { REFERRAL_RATE } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import { SITE, lineShareUrl } from "@/lib/site";
+import { useSiteInfo } from "@/lib/site-info";
 import { useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
 import { Emoji } from "../emoji";
@@ -19,11 +19,17 @@ export function ReferralCard() {
   const titleId = useId();
   const linkId = useId();
   const { member } = useAppState();
+  const site = useSiteInfo();
   const { openAuth } = useUI();
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const rate = (site?.rewards.aff1Bp ?? 0) / 100;
+  const rate2 = (site?.rewards.aff2Bp ?? 0) / 100;
 
-  const link = member ? `${SITE.url}/r/${member.referralCode}` : "";
+  // The address this page was opened on, so the link works on any domain the site runs under.
+  const origin = typeof window === "undefined" ? SITE.url : window.location.origin;
+  const link = member ? `${origin}/r/${member.refCode}` : "";
+  if (rate <= 0) return null;
   const displayLink = link.replace(/^https?:\/\//, "");
 
   async function copy() {
@@ -47,10 +53,12 @@ export function ReferralCard() {
         <div className="flex items-center gap-3">
           <div className="min-w-0 flex-1">
             <p className="gold-type font-display text-[1.625rem] leading-tight font-bold">
-              {t("{rate}% ทุกยอดเล่น", { rate: REFERRAL_RATE })}
+              {t("{rate}% ทุกยอดเล่น", { rate })}
             </p>
             <p className="mt-1 text-sm text-mist">
-              {t("ค่าคอมจากยอดเล่นของเพื่อนที่คุณชวน โอนเข้ากระเป๋าทุกวัน ตลอดเวลาที่เพื่อนยังเล่น")}
+              {rate2 > 0
+                ? t("ค่าคอมจากยอดเล่นของเพื่อนที่คุณชวน และ {rate2}% จากเพื่อนของเพื่อน จ่ายเข้ากระเป๋าค่าแนะนำทุกวัน", { rate2 })
+                : t("ค่าคอมจากยอดเล่นของเพื่อนที่คุณชวน จ่ายเข้ากระเป๋าค่าแนะนำทุกวัน")}
             </p>
           </div>
           <Emoji name="money-with-wings" size={72} className="float-soft w-[4.5rem] shrink-0" />
@@ -86,7 +94,7 @@ export function ReferralCard() {
               </button>
             </div>
             <a
-              href={lineShareUrl(t("มาเล่นเกม pussy888 ด้วยกันที่ {site} สมัครผ่านลิงก์นี้ {link}", { site: SITE.name, link }))}
+              href={lineShareUrl(t("มาเล่นเกม pussy888 ด้วยกันที่ {site} สมัครผ่านลิงก์นี้ {link}", { site: site?.brand.name ?? SITE.name, link }))}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-line mt-3 w-full"
@@ -104,7 +112,7 @@ export function ReferralCard() {
               <div className="border-l border-velvet-700">
                 <dt className="text-xs text-dust">{t("ค่าคอมเดือนนี้")}</dt>
                 <dd className="mt-0.5 text-lg font-semibold text-gold-300 tabular-nums">
-                  ฿{formatMoney(member.commissionMonth)}
+                  ฿{formatMoney(member.commissionMonth / 100)}
                 </dd>
               </div>
             </dl>

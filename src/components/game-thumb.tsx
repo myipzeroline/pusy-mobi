@@ -1,5 +1,5 @@
-import Image from "next/image";
 import { cx } from "@/lib/format";
+import { Picture } from "./picture";
 
 type GameThumbProps = {
   /** Game cover; a plain tile stands in when the game is not in the catalogue */
@@ -15,8 +15,9 @@ const frame = "block aspect-square rounded-lg shadow-[0_0_0_1px_oklch(0.84_0.135
 export function GameThumb({ image, size, className }: GameThumbProps) {
   if (!image) return <span aria-hidden className={cx(frame, "bg-velvet-800", className)} />;
   return (
-    <Image
+    <Picture
       src={image}
+      cdnWidth={size * 3}
       alt=""
       width={size}
       height={size}

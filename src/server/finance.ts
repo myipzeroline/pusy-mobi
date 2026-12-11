@@ -1,0 +1,311 @@
+import "server-only";
+import { randomInt } from "node:crypto";
+import { json, q, q1, run, tx } from "@/server/db";
+import { gameStep } from "@/server/pussy888";
+import { pullFromGame, pushToGame, type PullOutcome } from "@/server/game-wallet";
+import { ensureGameAccount } from "@/server/game-accounts";
+import { syncMember } from "@/server/game-stats";
+import { matchesBlock, normalizeAccount, normalizeName, normalizePhone, type BlockKind, type Identity } from "@/server/rules/blocklist";
+import { BANKS } from "@/server/rules/banks";
+import { dayKey, dayStartMs } from "@/server/rules/time";
+import { getSettings } from "@/server/settings";
+import { InsufficientFundsError, move } from "@/server/wallet";
+import { levelOf, withdrawnSince } from "@/server/levels";
+
+/**
+ * Money in and out for members. Errors come back as a Thai message (the member site's source
+ * language, translated on the screen) with its values.
+ *
+ * Deposits are approved by staff in the back office, which then pushes the credit into the game.
+ * A withdrawal takes the credit out of the game first (pussy888 refuses while the member is in a
+ * game), then records the request; staff pay it from the back office.
+ */
+
+export type Fail = { ok: false; message: string; vars?: Record<string, string | number> };
+const fail = (message: string, vars?: Record<string, string | number>): Fail => ({ ok: false, message, vars });
+
+const baht = (satang: number) => (satang / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+/* ---------- blocklist (as the back office's services/blocklist.ts reads it) ---------- */
+
+async function isBlocked(who: Identity): Promise<boolean> {
+  const keys: { kind: BlockKind; value: string }[] = [];
+  if (who.phone) keys.push({ kind: "phone", value: normalizePhone(who.phone) });
+  if (who.bankAccount) keys.push({ kind: "bank", value: normalizeAccount(who.bankAccount) });
+  for (const n of [who.name, who.bankName]) if (n && normalizeName(n)) keys.push({ kind: "name", value: normalizeName(n) });
+  if (keys.length === 0) return false;
+  try {
+    const rows = await q<{ kind: BlockKind; bank_code: string | null; value: string }>(
+      `SELECT kind, bank_code, value FROM blocklist WHERE removed_at IS NULL AND (${keys.map(() => "(kind = ? AND value = ?)").join(" OR ")})`,
+      ...keys.flatMap((k) => [k.kind, k.value]),
+    );
+    return rows.some((b) => matchesBlock({ kind: b.kind, bankCode: b.bank_code, value: b.value }, who));
+  } catch (error) {
+    if ((error as { errno?: number }).errno === 1146) return false;
+    throw error;
+  }
+}
+
+/* ---------- bank account ---------- */
+
+/** The account withdrawals are paid to. Set once by the member; changing it goes through staff. */
+export async function setBankAccount(userId: number, input: { bankCode: string; account: string; name: string }): Promise<{ ok: true } | Fail> {
+  const bankCode = String(input.bankCode ?? "");
+  const account = normalizeAccount(String(input.account ?? ""));
+  const name = String(input.name ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
+  if (!BANKS.some((b) => b.code === bankCode)) return fail("เลือกธนาคาร");
+  if (account.length < 10 || account.length > 15) return fail("เลขบัญชีต้องเป็นตัวเลข 10 ถึง 15 หลัก");
+  if (name.length < 4 || !name.includes(" ")) return fail("กรอกชื่อและนามสกุลตามบัญชีธนาคาร");
+  const me = await q1<{ phone: string | null; bank_account: string | null }>("SELECT phone, bank_account FROM users WHERE id = ?", userId);
+  if (!me) return fail("ไม่พบบัญชีนี้");
+  if (me.bank_account) return fail("ตั้งบัญชีรับเงินไว้แล้ว ถ้าต้องการเปลี่ยนกรุณาติดต่อแอดมิน");
+  if (await isBlocked({ phone: me.phone, bankCode, bankAccount: account, name, bankName: name })) return fail("บัญชีนี้ใช้งานไม่ได้ กรุณาติดต่อแอดมิน");
+  try {
+    const changed = await run(
+      "UPDATE users SET bank_code = ?, bank_account = ?, bank_name = ?, name = IF(name = '', ?, name) WHERE id = ? AND bank_account IS NULL",
+      bankCode,
+      account,
+      name,
+      name,
+      userId,
+    );
+    return changed.changes ? { ok: true } : fail("ตั้งบัญชีรับเงินไว้แล้ว ถ้าต้องการเปลี่ยนกรุณาติดต่อแอดมิน");
+  } catch (error) {
+    if ((error as { errno?: number }).errno === 1062) return fail("เลขบัญชีนี้มีผู้ใช้งานแล้ว");
+    throw error;
+  }
+}
+
+/* ---------- deposits ---------- */
+
+interface PromotionRow {
+  id: number;
+  title: string;
+  bonus_percent: number;
+  max_bonus: number;
+  min_deposit: number;
+  once_per_user: number;
+  active: number;
+}
+
+async function promotionProblem(userId: number, promotionId: number, amount: number): Promise<Fail | null> {
+  const p = await q1<PromotionRow>("SELECT * FROM promotions WHERE id = ?", promotionId);
+  if (!p || !p.active) return fail("โปรโมชั่นนี้ปิดแล้ว");
+  if (p.bonus_percent <= 0) return fail("โปรโมชั่นนี้ไม่ได้ให้โบนัสเงินฝาก");
+  if (amount < Number(p.min_deposit)) return fail("โปรนี้ต้องฝากขั้นต่ำ {amount} บาท", { amount: baht(Number(p.min_deposit)) });
+  if (p.once_per_user && (await q1("SELECT 1 FROM promotion_claims WHERE user_id = ? AND promotion_id = ?", userId, promotionId))) return fail("คุณรับโปรโมชั่นนี้ไปแล้ว");
+  return null;
+}
+
+/**
+ * Start a deposit: the member transfers the amount (plus a few satang that make it unique, so staff
+ * can match the bank statement) to the website's receiving account before it expires. The tail is a
+ * whole number of credit hundredths, so the whole deposit can go into the game.
+ */
+export async function createDeposit(userId: number, baseAmount: number, promotionId: number | null, now = Date.now()): Promise<{ ok: true; id: number } | Fail> {
+  const { wallet: w } = await getSettings();
+  if (!Number.isInteger(baseAmount) || baseAmount % 100 !== 0) return fail("กรอกจำนวนเงินเป็นบาทเต็ม");
+  if (baseAmount < w.depositMin) return fail("ฝากขั้นต่ำ {amount} บาท", { amount: baht(w.depositMin) });
+  if (baseAmount > w.depositMax) return fail("ฝากได้สูงสุด {amount} บาทต่อครั้ง", { amount: baht(w.depositMax) });
+  if (promotionId !== null) {
+    const problem = await promotionProblem(userId, promotionId, baseAmount);
+    if (problem) return problem;
+  }
+  const bank = await q1<{ id: number; bank_code: string; account_no: string; account_name: string }>(
+    "SELECT id, bank_code, account_no, account_name FROM bank_accounts WHERE kind = 'deposit' AND active = 1 AND archived_at IS NULL ORDER BY sort, id LIMIT 1",
+  );
+  if (!bank) return fail("ยังไม่ได้ตั้งค่าบัญชีรับเงิน กรุณาติดต่อแอดมิน");
+  const step = gameStep();
+  return tx(async () => {
+    await run("UPDATE deposits SET status = 'expired', note = 'สร้างรายการใหม่แทน' WHERE user_id = ? AND status = 'awaiting'", userId);
+    // 10 to 90 satang first (at 10 baht a credit), then up to ฿9.90 when those are all taken.
+    let amount = baseAmount + randomInt(1, Math.max(2, Math.floor(100 / step))) * step;
+    for (let tries = 0; tries < 60; tries++) {
+      if (!(await q1("SELECT 1 FROM deposits WHERE amount = ? AND status IN ('awaiting','pending')", amount))) break;
+      amount = baseAmount + randomInt(1, tries < 20 ? Math.max(2, Math.floor(100 / step)) : Math.max(2, Math.floor(1000 / step))) * step;
+    }
+    const id = (
+      await run(
+        `INSERT INTO deposits (user_id, amount, promotion_id, status, to_bank, bank_account_id, created_at, expires_at)
+         VALUES (?, ?, ?, 'awaiting', ?, ?, ?, ?)`,
+        userId,
+        amount,
+        promotionId,
+        json.str({ bank: bank.bank_code, account: bank.account_no, name: bank.account_name }),
+        bank.id,
+        now,
+        now + w.depositWindowMin * 60_000,
+      )
+    ).lastId;
+    return { ok: true as const, id };
+  });
+}
+
+/** Attach (or replace) the transfer slip of a deposit that is not reviewed yet. */
+export async function attachSlip(userId: number, depositId: number, slipName: string): Promise<{ ok: true } | Fail> {
+  const changed = await run("UPDATE deposits SET slip = ? WHERE id = ? AND user_id = ? AND status IN ('awaiting','pending')", slipName, depositId, userId);
+  return changed.changes ? { ok: true } : fail("รายการนี้ดำเนินการไปแล้ว");
+}
+
+/** The member says the transfer is done: the deposit waits for staff. */
+export async function confirmDeposit(userId: number, depositId: number, now = Date.now()): Promise<{ ok: true } | Fail> {
+  const { wallet } = await getSettings();
+  return tx(async () => {
+    const d = await q1<{ status: string; expires_at: number; slip: string | null }>("SELECT status, expires_at, slip FROM deposits WHERE id = ? AND user_id = ? FOR UPDATE", depositId, userId);
+    if (!d) return fail("ไม่พบรายการฝาก");
+    if (d.status !== "awaiting") return fail("รายการนี้ดำเนินการไปแล้ว");
+    if (now > Number(d.expires_at)) {
+      await run("UPDATE deposits SET status = 'expired' WHERE id = ?", depositId);
+      return fail("รายการหมดเวลา กรุณาสร้างรายการฝากใหม่");
+    }
+    if (wallet.slipRequired && !d.slip) return fail("แนบสลิปการโอนก่อนกดยืนยัน");
+    await run("UPDATE deposits SET status = 'pending', confirmed_at = ? WHERE id = ?", now, depositId);
+    return { ok: true as const };
+  });
+}
+
+export async function cancelDeposit(userId: number, depositId: number): Promise<boolean> {
+  return (await run("UPDATE deposits SET status = 'expired', note = 'ยกเลิกโดยสมาชิก' WHERE id = ? AND user_id = ? AND status = 'awaiting'", depositId, userId)).changes > 0;
+}
+
+/* ---------- withdrawals ---------- */
+
+export async function requestWithdrawal(userId: number, amount: number, ip: string | null, now = Date.now()): Promise<{ ok: true; id: number } | Fail> {
+  const { wallet: w, activities } = await getSettings();
+  if (!Number.isInteger(amount) || amount % 100 !== 0) return fail("กรอกจำนวนเงินเป็นบาทเต็ม");
+  if (amount < w.withdrawMin) return fail("ถอนขั้นต่ำ {amount} บาท", { amount: baht(w.withdrawMin) });
+  if (amount > w.withdrawMax) return fail("ถอนได้สูงสุด {amount} บาทต่อครั้ง", { amount: baht(w.withdrawMax) });
+
+  type User = { status: string; balance: number; turnover_required: number; bank_code: string | null; bank_account: string | null; bank_name: string | null; phone: string | null; name: string };
+  const read = () =>
+    q1<User>("SELECT status, balance, turnover_required, bank_code, bank_account, bank_name, phone, name FROM users WHERE id = ? AND role = 'member'", userId);
+  let user = await read();
+  if (!user || user.status !== "active") return fail("บัญชีนี้ใช้งานไม่ได้");
+  if (!user.bank_code || !user.bank_account || !user.bank_name) return fail("กรุณาเพิ่มบัญชีธนาคารก่อนถอนเงิน");
+  if (await isBlocked({ phone: user.phone, bankCode: user.bank_code, bankAccount: user.bank_account, name: user.name, bankName: user.bank_name })) {
+    return fail("บัญชีนี้ถูกระงับการถอนเงิน กรุณาติดต่อเจ้าหน้าที่");
+  }
+  if (Number(user.turnover_required) > 0) {
+    // Read today's play from pussy888 first: the requirement may already be met.
+    await syncMember(userId, now).catch(() => undefined);
+    user = (await read())!;
+    if (Number(user.turnover_required) > 0) return fail("ต้องทำยอดเล่นอีก ฿{amount} จากโบนัสโปรโมชั่นก่อนถอน", { amount: baht(Number(user.turnover_required)) });
+  }
+
+  // The member's VIP level may cap what goes out per day (0 = no cap beyond the wallet settings).
+  const level = await levelOf(userId, activities.levels);
+  const cap = level && level.tier.withdrawDaily > 0 ? level : null;
+  const capFail = (left: number) =>
+    fail("ระดับ {level} ถอนได้วันละไม่เกิน ฿{limit} วันนี้ถอนได้อีก ฿{left}", { level: cap!.tier.name, limit: baht(cap!.tier.withdrawDaily), left: baht(left) });
+
+  /** Inside the transaction that takes the money: the checks that a race could change. */
+  const record = async (): Promise<number> => {
+    const u = (await q1<User>("SELECT status, balance, turnover_required, bank_code, bank_account, bank_name, phone, name FROM users WHERE id = ? FOR UPDATE", userId))!;
+    if (u.status !== "active" || !u.bank_code || !u.bank_account || !u.bank_name) throw new Refusal(fail("บัญชีนี้ใช้งานไม่ได้"));
+    const today = Number(
+      (await q1<{ n: number }>("SELECT COUNT(*) AS n FROM withdrawals WHERE user_id = ? AND created_at >= ? AND status <> 'rejected'", userId, dayStartMs(dayKey(now))))?.n ?? 0,
+    );
+    if (today >= w.withdrawPerDay) throw new Refusal(fail("ถอนได้วันละ {n} ครั้ง", { n: w.withdrawPerDay }));
+    // Under the member's row lock: two requests at once cannot both fit in the level's daily limit.
+    if (cap) {
+      const left = cap.tier.withdrawDaily - (await withdrawnSince(userId, dayStartMs(dayKey(now))));
+      if (amount > left) throw new Refusal(capFail(Math.max(0, left)));
+    }
+    const id = (
+      await run("INSERT INTO withdrawals (user_id, amount, bank_code, bank_account, bank_name, created_at) VALUES (?, ?, ?, ?, ?, ?)", userId, amount, u.bank_code, u.bank_account, u.bank_name, now)
+    ).lastId;
+    await move(userId, "balance", -amount, "withdraw", { ref: `WD${String(id).padStart(6, "0")}`, note: "ถอนเงิน", now });
+    return id;
+  };
+
+  const today = Number(
+    (await q1<{ n: number }>("SELECT COUNT(*) AS n FROM withdrawals WHERE user_id = ? AND created_at >= ? AND status <> 'rejected'", userId, dayStartMs(dayKey(now))))?.n ?? 0,
+  );
+  if (today >= w.withdrawPerDay) return fail("ถอนได้วันละ {n} ครั้ง", { n: w.withdrawPerDay });
+
+  if (cap) {
+    const left = cap.tier.withdrawDaily - (await withdrawnSince(userId, dayStartMs(dayKey(now))));
+    if (amount > left) return capFail(Math.max(0, left));
+  }
+
+  const site = Number(user.balance);
+  try {
+    if (site >= amount) return { ok: true, id: await tx(record) };
+    // The rest comes out of the game, in whole hundredths of a credit.
+    const need = Math.ceil((amount - site) / gameStep()) * gameStep();
+    let id = 0;
+    const outcome: PullOutcome = await pullFromGame(userId, need, { reason: "withdraw", ip }, async () => {
+      id = await record();
+    });
+    if (outcome.status === "done") return { ok: true, id };
+    if (outcome.status === "unknown") return fail("ยังไม่ได้คำตอบจากระบบเกม ระบบจะตรวจสอบให้อัตโนมัติ กรุณาลองถอนใหม่อีกครั้งในอีกสักครู่");
+    if (outcome.reason === "inGame") return fail("กรุณาออกจากเกม pussy888 ก่อน แล้วกดถอนเงินอีกครั้ง");
+    if (outcome.reason === "insufficient") return fail("ยอดเงินในเกมไม่พอ");
+    if (outcome.reason === "none" || outcome.reason === "noAccount") return fail("ยังไม่มีบัญชีเกม กรุณาติดต่อแอดมิน");
+    return fail("ระบบเกมไม่รับรายการนี้ กรุณาติดต่อแอดมิน");
+  } catch (error) {
+    // Credit already taken out of the game for this request goes straight back in.
+    if (site < amount) await intoGame(userId, ip);
+    if (error instanceof Refusal) return error.result;
+    if (error instanceof InsufficientFundsError) return fail("ยอดเงินไม่พอ");
+    throw error;
+  }
+}
+
+class Refusal extends Error {
+  constructor(readonly result: Fail) {
+    super(result.message);
+  }
+}
+
+/* ---------- rewards into the main wallet (and on into the game) ---------- */
+
+/** Cashback or referral earnings to the main wallet; the caller pushes it into the game. */
+export async function claimReward(userId: number, from: "cashback" | "affiliate", now = Date.now()): Promise<{ ok: true; amount: number } | Fail> {
+  const col = from === "cashback" ? "cashback_balance" : "affiliate_balance";
+  const type = from === "cashback" ? "cashback_claim" : "aff_transfer";
+  return tx(async () => {
+    const row = await q1<{ v: number }>(`SELECT ${col} AS v FROM users WHERE id = ? FOR UPDATE`, userId);
+    const amount = Number(row?.v ?? 0);
+    if (amount < 1_00) return fail("ยอดที่รับได้ต้องมีอย่างน้อย 1 บาท");
+    await move(userId, from, -amount, type, { note: "โอนเข้ากระเป๋าหลัก", now });
+    await move(userId, "balance", amount, type, { note: from === "cashback" ? "รับยอดเงินคืน" : "รับรายได้แนะนำเพื่อน", now });
+    return { ok: true as const, amount };
+  });
+}
+
+export async function redeemVoucher(userId: number, rawCode: string, now = Date.now()): Promise<{ ok: true; amount: number } | Fail> {
+  const code = rawCode.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,20}$/.test(code)) return fail(code ? "ไม่พบรหัสคูปองนี้" : "กรอกรหัสคูปอง");
+  return tx(async () => {
+    const v = await q1<{ id: number; value: number; max_uses: number; used: number; expires_at: number | null; active: number }>(
+      "SELECT id, value, max_uses, used, expires_at, active FROM vouchers WHERE code = ? FOR UPDATE",
+      code,
+    );
+    if (!v || !v.active) return fail("ไม่พบรหัสคูปองนี้");
+    if (v.expires_at !== null && Number(v.expires_at) < now) return fail("คูปองนี้หมดอายุแล้ว");
+    if (await q1("SELECT 1 FROM voucher_redemptions WHERE voucher_id = ? AND user_id = ?", v.id, userId)) return fail("คุณใช้คูปองนี้ไปแล้ว");
+    if (Number(v.used) >= Number(v.max_uses)) return fail("คูปองนี้ถูกใช้ครบจำนวนแล้ว");
+    await run("INSERT INTO voucher_redemptions (voucher_id, user_id, created_at) VALUES (?, ?, ?)", v.id, userId, now);
+    await run("UPDATE vouchers SET used = used + 1 WHERE id = ?", v.id);
+    await move(userId, "balance", Number(v.value), "voucher", { ref: code, note: `คูปอง ${code}`, now });
+    return { ok: true as const, amount: Number(v.value) };
+  });
+}
+
+/**
+ * Money that reached the website wallet goes on into the game straight away. Makes the game account
+ * first when the member has none (an earlier pussy888 hiccup). Never throws: whatever is not moved
+ * now, the back office's sweep moves later.
+ */
+export async function intoGame(userId: number, ip: string | null): Promise<"done" | "later" | "none"> {
+  try {
+    const account = await ensureGameAccount(userId);
+    if (!account.ok) return "later";
+    const r = await pushToGame(userId, { reason: "reward", ip });
+    return r.status === "done" ? "done" : r.status === "none" ? "none" : "later";
+  } catch (error) {
+    console.error("[game] push failed", error instanceof Error ? error.message : error);
+    return "later";
+  }
+}

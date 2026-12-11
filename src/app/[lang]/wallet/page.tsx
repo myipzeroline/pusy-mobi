@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import objChest from "@/assets/art/obj-chest.webp";
-import { ComingSoon } from "@/components/coming-soon";
+import { WalletScreen } from "@/components/wallet/wallet-screen";
 import { languageAlternates, localizePath } from "@/i18n/config";
-import { getI18n } from "@/i18n/server";
+import { getI18n, getLocale } from "@/i18n/server";
+import { getPromotions } from "@/server/public";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { locale, t } = await getI18n();
@@ -12,12 +12,8 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function WalletPage() {
-  return (
-    <ComingSoon
-      art={objChest}
-      title="ระบบฝาก-ถอนกำลังจะเปิด"
-      body="ตอนนี้ทักแอดมินทาง LINE เพื่อฝากหรือถอนได้ตลอด 24 ชั่วโมง ยอดเงินจะอัปเดตในกระเป๋าของคุณทันทีที่ทำรายการเสร็จ"
-    />
-  );
+/** Deposit, withdraw, rewards and the pussy888 sign-in. The member's own figures load in the browser (/api/me). */
+export default async function WalletPage() {
+  const promotions = await getPromotions(await getLocale());
+  return <WalletScreen promotions={promotions} />;
 }

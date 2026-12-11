@@ -4,15 +4,66 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/i18n/client";
-import { PROMO_SLIDES, type PromoSlide } from "@/lib/data";
 import { useReducedMotion } from "@/lib/motion";
+import type { Banner } from "@/server/public";
 import { useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
 import { Emoji } from "../emoji";
 import { LiveEmoji } from "../live-emoji";
+import { imageSrc } from "@/lib/media-ref";
 
-export function PromoCarousel() {
-  const slides = PROMO_SLIDES;
+/** A banner from the back office as a slide: its tone and illustration in this site's palette and emoji. */
+type PromoSlide = {
+  id: string;
+  tag: string;
+  title: string;
+  body: string;
+  cta: string;
+  action: { kind: "register" } | { kind: "link"; href: string; external: boolean };
+  tone: "ruby" | "wine" | "gold" | "plum";
+  art: { main: string; accent: string };
+  image: string | null;
+  showText: boolean;
+};
+
+const TONES: Record<Banner["tone"], PromoSlide["tone"]> = { violet: "plum", gold: "gold", red: "ruby", night: "wine" };
+const ART: Record<string, PromoSlide["art"]> = {
+  gift: { main: "wrapped-gift", accent: "coin" },
+  envelope: { main: "money-with-wings", accent: "coin" },
+  "phone-check": { main: "bank", accent: "coin" },
+  "phone-share": { main: "handshake", accent: "wrapped-gift" },
+  trophy: { main: "trophy", accent: "glowing-star" },
+  coins: { main: "money-bag", accent: "coin" },
+};
+/** Addresses of the old member site, as banners may still carry them, and where they live now. */
+const MOVED: Record<string, string> = {
+  "/cashback": "/wallet#rewards",
+  "/affiliate": "/#referral",
+  "/wallet/deposit": "/wallet#deposit",
+  "/wallet/withdraw": "/wallet#withdraw",
+  "/activities": "/#wheel",
+  "/vouchers": "/wallet#rewards",
+};
+
+function toSlide(b: Banner): PromoSlide {
+  const plain = (s: string) => s.replace(/[[\]]/g, "");
+  const external = /^https?:\/\//.test(b.href);
+  return {
+    id: `b${b.id}`,
+    tag: b.tag,
+    title: plain(b.title),
+    body: b.subtitle,
+    cta: b.cta || "ดูรายละเอียด",
+    action: b.href === "/register" ? { kind: "register" } : { kind: "link", href: external ? b.href : (MOVED[b.href] ?? b.href), external },
+    tone: TONES[b.tone] ?? "ruby",
+    art: ART[b.art] ?? ART.gift,
+    image: b.image,
+    showText: b.showText,
+  };
+}
+
+export function PromoCarousel({ banners }: { banners: Banner[] }) {
+  const slides = banners.map(toSlide);
   const reduced = useReducedMotion();
   const { member } = useAppState();
   const { openAuth } = useUI();
@@ -52,6 +103,8 @@ export function PromoCarousel() {
     };
   }, [slides.length]);
 
+  if (slides.length === 0) return null;
+
   return (
     <section
       aria-roledescription="carousel"
@@ -80,6 +133,12 @@ export function PromoCarousel() {
                     {t(slide.cta)}: {t(slide.title)}. {t(slide.body)}
                   </span>
                 </button>
+              ) : slide.action.kind === "link" && slide.action.external ? (
+                <a href={slide.action.href} target="_blank" rel="noopener noreferrer" className="absolute inset-0 z-[1]">
+                  <span className="sr-only">
+                    {t(slide.cta)}: {t(slide.title)}. {t(slide.body)}
+                  </span>
+                </a>
               ) : (
                 <Link
                   href={slide.action.kind === "link" ? href(slide.action.href) : href("/promotions")}
@@ -170,6 +229,13 @@ function Slide({
       data-tone={slide.tone}
       className="promo relative aspect-[2/1] min-h-48 w-full shrink-0 snap-center snap-always overflow-hidden"
     >
+      {slide.image ? (
+        // Uploaded in the back office; served by /media from the shared database.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={imageSrc(slide.image, 1200) ?? ""} alt="" className="pointer-events-none absolute inset-0 size-full object-cover" loading={position === 0 ? "eager" : "lazy"} />
+      ) : null}
+      {slide.image && !slide.showText ? null : (
+      <>
       <div className="pointer-events-none absolute inset-y-0 right-0 w-[44%]" aria-hidden>
         <LiveEmoji
           name={slide.art.main}
@@ -194,6 +260,8 @@ function Slide({
           <ChevronRight className="size-3.5" aria-hidden />
         </span>
       </div>
+      </>
+      )}
 
       {children}
     </div>

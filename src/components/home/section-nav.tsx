@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n/client";
 import { cx } from "@/lib/format";
 import { useReducedMotion } from "@/lib/motion";
+import { useSiteInfo } from "@/lib/site-info";
 import { GameIcon, type GameIconName } from "../game-icon";
 
 export const SECTION_LINKS = [
   { id: "games", label: "เกม", icon: "slot-machine" },
   { id: "wheel", label: "กงล้อ", icon: "wheel" },
   { id: "checkin", label: "เช็คอิน", icon: "calendar" },
+  { id: "shop", label: "แลกแต้ม", icon: "gift" },
   { id: "vip", label: "VIP", icon: "crown" },
   { id: "referral", label: "ชวนเพื่อน", icon: "handshake" },
   { id: "winners", label: "ผู้ชนะ", icon: "trophy" },
@@ -17,11 +19,15 @@ export const SECTION_LINKS = [
 
 type SectionId = (typeof SECTION_LINKS)[number]["id"];
 
-export function SectionNav() {
+export function SectionNav({ hasWinners = true }: { hasWinners?: boolean }) {
   const [active, setActive] = useState<SectionId>("games");
   const listRef = useRef<HTMLUListElement>(null);
   const reduced = useReducedMotion();
   const { t } = useI18n();
+  const site = useSiteInfo();
+  // The point shop is on the page only while staff have it switched on (with packages to offer).
+  const hasShop = !!site?.shop.enabled && site.shop.items.length > 0;
+  const hasVip = !!site?.levels;
 
   // Highlight the section sitting just under the sticky bars.
   useEffect(() => {
@@ -58,7 +64,7 @@ export function SectionNav() {
       className="sticky top-14 z-(--z-sticky) mt-5 border-b border-velvet-800 bg-velvet-950"
     >
       <ul ref={listRef} className="no-scrollbar flex gap-2 overflow-x-auto px-4 py-2">
-        {SECTION_LINKS.map((link) => {
+        {SECTION_LINKS.filter((link) => (hasWinners || link.id !== "winners") && (hasShop || link.id !== "shop") && (hasVip || link.id !== "vip")).map((link) => {
           const current = active === link.id;
           return (
             <li key={link.id} className="shrink-0">

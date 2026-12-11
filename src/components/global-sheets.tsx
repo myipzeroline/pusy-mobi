@@ -7,14 +7,17 @@ import { toast } from "sonner";
 import sceneStage from "@/assets/art/scene-stage.webp";
 import sceneWelcome from "@/assets/art/scene-welcome.webp";
 import { useI18n } from "@/i18n/client";
-import { VIP_TIERS } from "@/lib/data";
-import { cx, formatMoney, maskPhone, wait } from "@/lib/format";
-import { LINE_CHAT_URL, SITE } from "@/lib/site";
-import { appActions, tierIndexFor, useAppState } from "@/lib/store";
+import { cx, formatMoney, maskPhone } from "@/lib/format";
+import { SITE } from "@/lib/site";
+import { lineChatUrl, useSiteInfo } from "@/lib/site-info";
+import { setMember, totalBalance, useAppState } from "@/lib/store";
 import { useUI, type AuthMode } from "@/lib/ui";
+import { loginAction, logoutAction, registerAction } from "@/server/actions";
 import { Emoji } from "./emoji";
+import { GameAccountCard } from "./game-account";
 import { LanguageSheet } from "./language-switcher";
 import { Sheet } from "./sheet";
+import { useTier } from "@/lib/levels";
 import { TierBadge } from "./tier-badge";
 
 export function GlobalSheets() {
@@ -110,7 +113,7 @@ function validate(mode: AuthMode, values: Values) {
   if (!values.phone) errors.phone = "กรอกเบอร์มือถือ";
   else if (!PHONE_PATTERN.test(values.phone)) errors.phone = "เบอร์มือถือต้องมี 10 หลัก ขึ้นต้นด้วย 06, 08 หรือ 09";
   if (!values.password) errors.password = "กรอกรหัสผ่าน";
-  else if (values.password.length < 6) errors.password = "รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร";
+  else if (mode === "register" && values.password.length < 8) errors.password = "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร";
   if (mode === "register" && !values.adult) errors.adult = "ยืนยันว่าคุณอายุ 18 ปีขึ้นไปก่อนสมัคร";
   return errors;
 }
@@ -150,14 +153,26 @@ function AuthForm({
       return;
     }
     setPending(true);
-    await wait(900);
-    if (register) appActions.register(values.phone);
-    else appActions.signIn(values.phone);
-    setPending(false);
-    onDone();
-    toast.success(register ? t("สมัครสมาชิกสำเร็จ") : t("เข้าสู่ระบบสำเร็จ"), {
-      description: register ? t("ฝากครั้งแรกเพื่อรับโบนัสต้อนรับ 100%") : t("ยินดีต้อนรับกลับ เลือกเกมที่อยากเล่นได้เลย"),
-    });
+    try {
+      const r = register
+        ? await registerAction({ phone: values.phone, password: values.password, referral: values.referral, adult: values.adult })
+        : await loginAction({ phone: values.phone, password: values.password });
+      if (!r.ok) {
+        toast.error(t(r.message, r.vars));
+        return;
+      }
+      setMember(r.member);
+      onDone();
+      toast.success(register ? t("สมัครสมาชิกสำเร็จ") : t("เข้าสู่ระบบสำเร็จ"), {
+        description: register
+          ? t("ระบบสร้างบัญชีเกม pussy888 ให้แล้ว ดูยูสเซอร์และรหัสผ่านได้ที่บัญชีของฉัน")
+          : t("ยินดีต้อนรับกลับ เลือกเกมที่อยากเล่นได้เลย"),
+      });
+    } catch {
+      toast.error(t("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"));
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -185,7 +200,7 @@ function AuthForm({
           id={ids.password}
           label={t("รหัสผ่าน")}
           error={errorFor("password")}
-          hint={register ? t("อย่างน้อย 6 ตัวอักษร") : undefined}
+          hint={register ? t("อย่างน้อย 8 ตัวอักษร") : undefined}
         >
           <div className="relative">
             <input
@@ -224,7 +239,7 @@ function AuthForm({
                 autoComplete="off"
                 autoCapitalize="characters"
                 maxLength={12}
-                placeholder={t("เช่น PK4521")}
+                placeholder={t("เช่น AB12CD")}
                 value={values.referral}
                 onChange={(e) => setValues((v) => ({ ...v, referral: e.target.value.toUpperCase() }))}
                 className="field-input uppercase"
@@ -329,13 +344,14 @@ function ContactSheet() {
   const { sheet, closeSheet } = useUI();
   const { t } = useI18n();
   const titleId = useId();
+  const lineId = useSiteInfo()?.lineId || SITE.lineId;
 
   async function copyLineId() {
     try {
-      await navigator.clipboard.writeText(SITE.lineId);
+      await navigator.clipboard.writeText(lineId);
       toast.success(t("คัดลอกไอดี LINE แล้ว"));
     } catch {
-      toast.error(t("คัดลอกไม่สำเร็จ"), { description: t("พิมพ์ค้นหาไอดี {id} ในแอป LINE ได้เลย", { id: SITE.lineId }) });
+      toast.error(t("คัดลอกไม่สำเร็จ"), { description: t("พิมพ์ค้นหาไอดี {id} ในแอป LINE ได้เลย", { id: lineId }) });
     }
   }
 
@@ -345,13 +361,13 @@ function ContactSheet() {
         <Emoji name="speech-balloon" size={64} className="w-16 shrink-0" />
         <p className="text-mist">{t("แอดมินช่วยเรื่องสมัคร ฝาก-ถอน และเงื่อนไขโปรโมชั่น ตลอด 24 ชั่วโมง")}</p>
       </div>
-      <a href={LINE_CHAT_URL} target="_blank" rel="noopener noreferrer" className="btn btn-lg btn-line mt-6 w-full">
+      <a href={lineChatUrl(lineId)} target="_blank" rel="noopener noreferrer" className="btn btn-lg btn-line mt-6 w-full">
         <MessageCircle className="size-5" aria-hidden />
         {t("แชทกับแอดมินทาง LINE")}
       </a>
       <button type="button" onClick={copyLineId} className="btn btn-ghost mt-2 w-full text-[0.9375rem]">
         <Copy className="size-4" aria-hidden />
-        {t("คัดลอกไอดี {id}", { id: SITE.lineId })}
+        {t("คัดลอกไอดี {id}", { id: lineId })}
       </button>
     </Sheet>
   );
@@ -362,25 +378,26 @@ function ContactSheet() {
 function AccountSheet() {
   const { sheet, closeSheet } = useUI();
   const { member } = useAppState();
+  const tier = useTier(member);
   const { t, href } = useI18n();
   const titleId = useId();
-  const tier = member ? VIP_TIERS[tierIndexFor(member.turnover)] : null;
+  const [leaving, setLeaving] = useState(false);
 
-  function signOut() {
+  async function signOut() {
+    setLeaving(true);
+    try {
+      await logoutAction();
+    } finally {
+      setLeaving(false);
+    }
     closeSheet();
-    appActions.signOut();
+    setMember(null);
     toast(t("ออกจากระบบแล้ว"), { description: t("แล้วพบกันใหม่ เล่นอย่างมีสติ") });
   }
 
   return (
-    <Sheet
-      open={sheet === "account" && member !== null}
-      onClose={closeSheet}
-      titleId={titleId}
-      title={t("บัญชีของฉัน")}
-      art={sceneStage}
-    >
-      {member && tier ? (
+    <Sheet open={sheet === "account" && member !== null} onClose={closeSheet} titleId={titleId} title={t("บัญชีของฉัน")} art={sceneStage}>
+      {member ? (
         <>
           <div className="flex items-center gap-3">
             <span className="grid size-14 place-items-center rounded-full bg-velvet-800 shadow-[inset_0_0_0_2px_var(--color-gold-500)]">
@@ -388,31 +405,44 @@ function AccountSheet() {
             </span>
             <div>
               <p className="text-lg font-semibold tabular-nums text-cream">{maskPhone(member.phone)}</p>
+              {tier ? (
+                <p className="flex items-center gap-1.5 text-sm text-gold-300">
+                  <TierBadge level={tier.index} size={18} />
+                  {t("สมาชิกระดับ {tier}", { tier: tier.tier.name })}
+                </p>
+              ) : null}
               <p className="flex items-center gap-1.5 text-sm text-gold-300">
-                <TierBadge tier={tier.id} size={18} />
-                {t("สมาชิกระดับ {tier}", { tier: tier.name })}
+                <Emoji name="coin" size={18} className="w-[18px]" />
+                {t("{n} แต้ม", { n: member.points.toLocaleString("en-US") })}
               </p>
             </div>
           </div>
 
           <div className="mt-5 border-t border-velvet-700 pt-4">
             <p className="text-sm text-mist">{t("ยอดเงินคงเหลือ")}</p>
-            <p className="mt-1 text-[1.75rem] leading-none font-semibold tabular-nums text-cream">฿{formatMoney(member.balance)}</p>
+            <p className="mt-1 text-[1.75rem] leading-none font-semibold tabular-nums text-cream">
+              {member.gameBalance === null && member.game ? "-" : `฿${formatMoney(totalBalance(member) / 100)}`}
+            </p>
+            {member.gameCredits !== null ? (
+              <p className="mt-1 text-sm text-mist">{t("ในแอป pussy888 เห็น {n} เครดิต", { n: formatMoney(member.gameCredits / 100) })}</p>
+            ) : null}
           </div>
 
+          <GameAccountCard className="mt-5" />
+
           <div className="mt-5 grid grid-cols-2 gap-3">
-            <Link href={href("/wallet")} onClick={closeSheet} className="btn btn-gold">
+            <Link href={href("/wallet#deposit")} onClick={closeSheet} className="btn btn-gold">
               <ArrowDownToLine className="size-5" aria-hidden />
               {t("ฝากเงิน")}
             </Link>
-            <Link href={href("/wallet")} onClick={closeSheet} className="btn btn-outline">
+            <Link href={href("/wallet#withdraw")} onClick={closeSheet} className="btn btn-outline">
               <ArrowUpFromLine className="size-5" aria-hidden />
               {t("ถอนเงิน")}
             </Link>
           </div>
 
-          <button type="button" onClick={signOut} className="btn btn-ghost mt-3 w-full text-coral!">
-            <LogOut className="size-5" aria-hidden />
+          <button type="button" onClick={signOut} disabled={leaving} className={cx("btn btn-ghost mt-3 w-full text-coral!")}>
+            {leaving ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <LogOut className="size-5" aria-hidden />}
             {t("ออกจากระบบ")}
           </button>
         </>

@@ -1,19 +1,21 @@
 "use client";
 
-import { LoaderCircle, Play, Search, X } from "lucide-react";
+import { Play, Search, X } from "lucide-react";
 import Image from "next/image";
 import { useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
 import objPalace from "@/assets/art/obj-palace.webp";
 import sceneJackpot from "@/assets/art/scene-jackpot.webp";
 import { useI18n } from "@/i18n/client";
-import { GAMES, type Game } from "@/lib/data";
-import { cx, formatMoney, wait } from "@/lib/format";
+import type { Game } from "@/lib/data";
+import { cx } from "@/lib/format";
 import { useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
 import { GameIcon, type GameIconName } from "../game-icon";
 import { GameThumb } from "../game-thumb";
 import { Mascot } from "../mascot";
+import { Picture } from "../picture";
 import { SectionHeading } from "../section-heading";
+import { GameAccountCard } from "../game-account";
 import { Sheet } from "../sheet";
 
 const FILTERS = [
@@ -58,7 +60,8 @@ function shuffled<T>(items: readonly T[], seed: number): T[] {
   return out;
 }
 
-export function GameLobby() {
+/** The games staff list in the back office (/lobby), per tab in their order; descriptions are in the visitor's language. */
+export function GameLobby({ games: all }: { games: Game[] }) {
   const baseId = useId();
   const [filter, setFilter] = useState<FilterId>("hot");
   const [query, setQuery] = useState("");
@@ -74,14 +77,12 @@ export function GameLobby() {
     if (searching) {
       const needle = trimmed.toLowerCase();
       // Names are English; descriptions are searched in the language on screen.
-      return GAMES.filter(
-        (game) => game.name.toLowerCase().includes(needle) || t(game.blurb).toLowerCase().includes(needle),
-      );
+      return all.filter((game) => game.name.toLowerCase().includes(needle) || game.blurb.toLowerCase().includes(needle));
     }
-    if (filter === "all") return GAMES;
-    const list = GAMES.filter((game) => game.tags.includes(filter));
+    if (filter === "all") return all;
+    const list = all.filter((game) => game.tags.includes(filter));
     return filter === "hot" && seed !== null ? shuffled(list, seed) : list;
-  }, [filter, searching, trimmed, seed, t]);
+  }, [all, filter, searching, trimmed, seed]);
 
   function selectFilter(id: FilterId) {
     setFilter(id);
@@ -112,7 +113,7 @@ export function GameLobby() {
         id={`${baseId}-title`}
         emoji="slot-machine"
         art={objPalace}
-        aside={<span className="text-sm text-mist">{t("{count} เกม", { count: GAMES.length })}</span>}
+        aside={<span className="text-sm text-mist">{t("{count} เกม", { count: all.length })}</span>}
       >
         {t("เกม pussy888")}
       </SectionHeading>
@@ -201,7 +202,7 @@ export function GameLobby() {
             ))}
           </ul>
         ) : (
-          <EmptySearch query={trimmed} onPick={setSelected} />
+          <EmptySearch query={trimmed} picks={all.filter((game) => game.tags.includes("hot")).slice(0, 3)} onPick={setSelected} />
         )}
       </div>
 
@@ -215,53 +216,17 @@ function GameCard({ game, onOpen }: { game: Game; onOpen: (game: Game) => void }
     <button type="button" onClick={() => onOpen(game)} className="game-card group block w-full text-left">
       {/* Covers carry their own title art (some with HOT/NEW ribbons), so nothing sits on them and the name goes below */}
       <span className="game-art block aspect-[3/4]" style={hueStyle(game.hue)}>
-        <Image
-          src={game.image}
-          alt=""
-          fill
-          sizes="(min-width: 30rem) 9rem, 30vw"
-          draggable={false}
-          className="game-photo object-cover"
-        />
+        <Picture src={game.image} cdnWidth={300} alt="" fill sizes="(min-width: 30rem) 9rem, 30vw" draggable={false} className="game-photo object-cover" />
       </span>
       <span className="mt-1.5 block truncate px-0.5 text-[0.8125rem] leading-snug font-semibold text-cream">
         {game.name}
-      </span>
-      <span className="mt-1.5 flex items-center justify-between gap-1 px-0.5 text-xs text-dust">
-        <span className="tabular-nums">
-          RTP <span className="font-semibold text-gold-300">{game.rtp.toFixed(1)}%</span>
-        </span>
-        <VolatilityBars level={game.volatility} />
       </span>
     </button>
   );
 }
 
-const VOLATILITY_LEVEL: Record<Game["volatility"], number> = { "ต่ำ": 1, "กลาง": 2, "สูง": 3 };
-
-/** Three rising bars, filled by volatility. Text alternative carries the meaning. */
-function VolatilityBars({ level }: { level: Game["volatility"] }) {
+function EmptySearch({ query, picks, onPick }: { query: string; picks: Game[]; onPick: (game: Game) => void }) {
   const { t } = useI18n();
-  const filled = VOLATILITY_LEVEL[level];
-  const label = t("ความผันผวน{level}", { level: t(level) });
-  return (
-    <span className="flex items-end gap-[2px]" title={label}>
-      <span className="sr-only">{label}</span>
-      {[0.375, 0.5625, 0.75].map((height, i) => (
-        <span
-          key={height}
-          aria-hidden
-          className={cx("w-[3px] rounded-full", i < filled ? "bg-gold-500" : "bg-velvet-700")}
-          style={{ height: `${height}rem` }}
-        />
-      ))}
-    </span>
-  );
-}
-
-function EmptySearch({ query, onPick }: { query: string; onPick: (game: Game) => void }) {
-  const { t } = useI18n();
-  const picks = GAMES.filter((game) => game.tags.includes("hot")).slice(0, 3);
   return (
     <div className="rounded-3xl border border-dashed border-velvet-700 px-4 py-8 text-center">
       <Mascot mood="wow" size={60} />
@@ -284,33 +249,28 @@ function EmptySearch({ query, onPick }: { query: string; onPick: (game: Game) =>
   );
 }
 
+/**
+ * pussy888 games are played in the pussy888 app, signed in with the member's game account: the sheet
+ * shows that sign-in (and the app download links) instead of opening the game in the browser.
+ */
 function GameSheet({ game, onClose }: { game: Game | null; onClose: () => void }) {
   const titleId = useId();
   const { member } = useAppState();
   const { openAuth } = useUI();
   const { t } = useI18n();
   const [shown, setShown] = useState<Game | null>(game);
-  const [launch, setLaunch] = useState<"idle" | "loading" | "demo">("idle");
 
   // Keep the last game on screen while the sheet slides away.
-  if (game && game !== shown) {
-    setShown(game);
-    setLaunch("idle");
-  }
-
-  async function play() {
-    setLaunch("loading");
-    await wait(1100);
-    setLaunch("demo");
-  }
+  if (game && game !== shown) setShown(game);
 
   return (
     <Sheet open={game !== null} onClose={onClose} titleId={titleId} title={shown?.name ?? ""}>
       {shown ? (
         <>
           <div className="game-art relative aspect-[16/9] w-full" style={hueStyle(shown.hue)}>
-            <Image
+            <Picture
               src={shown.image}
+              cdnWidth={300}
               alt=""
               width={300}
               height={400}
@@ -319,65 +279,39 @@ function GameSheet({ game, onClose }: { game: Game | null; onClose: () => void }
               className="absolute top-1/2 left-1/2 aspect-[3/4] h-[86%] w-auto -translate-x-1/2 -translate-y-1/2 rounded-xl object-cover shadow-[0_0.75rem_1.5rem_oklch(0.08_0.03_20/0.6)]"
             />
           </div>
-          <p className="mt-4 text-mist">{t(shown.blurb)}</p>
-          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-velvet-700 py-4 text-sm">
-            <div>
-              <dt className="text-dust">{t("อัตราจ่าย (RTP)")}</dt>
-              <dd className="mt-0.5 font-semibold text-cream tabular-nums">{shown.rtp.toFixed(1)}%</dd>
-            </div>
-            <div>
-              <dt className="text-dust">{t("ความผันผวน")}</dt>
-              <dd className="mt-0.5 font-semibold text-cream">{t(shown.volatility)}</dd>
-            </div>
-            {shown.maxWin !== undefined ? (
-              <div>
-                <dt className="text-dust">{t("ชนะสูงสุด")}</dt>
-                <dd className="mt-0.5 font-semibold text-gold-300 tabular-nums">x{formatMoney(shown.maxWin, 0)}</dd>
-              </div>
-            ) : null}
-            {shown.lines ? (
-              <div>
-                <dt className="text-dust">{t("รูปแบบ")}</dt>
-                <dd className="mt-0.5 font-semibold text-cream">{t(shown.lines)}</dd>
-              </div>
-            ) : null}
-          </dl>
+          {shown.blurb ? <p className="mt-4 text-mist">{shown.blurb}</p> : null}
 
           {member ? (
-            <button
-              type="button"
-              onClick={play}
-              disabled={launch === "loading"}
-              className="btn btn-lg btn-ruby gloss mt-5 w-full"
-            >
-              {launch === "loading" ? (
-                <>
-                  <LoaderCircle className="size-5 animate-spin" aria-hidden />
-                  {t("กำลังเปิดเกม…")}
-                </>
-              ) : (
-                <>
-                  <Play className="size-5" aria-hidden />
-                  {t("เข้าเล่น {game}", { game: shown.name })}
-                </>
-              )}
-            </button>
+            <>
+              <ol className="mt-4 flex flex-col gap-2 text-sm text-mist">
+                <li className="flex gap-2">
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full border border-gold-600 text-xs font-semibold text-gold-300">1</span>
+                  {t("เปิดแอป pussy888 (ดาวน์โหลดได้จากปุ่มด้านล่าง)")}
+                </li>
+                <li className="flex gap-2">
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full border border-gold-600 text-xs font-semibold text-gold-300">2</span>
+                  {t("เข้าสู่ระบบด้วยยูสเซอร์และรหัสผ่านด้านล่าง")}
+                </li>
+                <li className="flex gap-2">
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full border border-gold-600 text-xs font-semibold text-gold-300">3</span>
+                  {t("เลือกเกม {game} แล้วเริ่มเล่นได้เลย เครดิตที่ฝากเข้าไปจะอยู่ในแอปแล้ว", { game: shown.name })}
+                </li>
+              </ol>
+              <GameAccountCard className="mt-4" />
+            </>
           ) : (
             <button
               type="button"
               onClick={() => {
                 onClose();
-                openAuth("login");
+                openAuth("register");
               }}
               className="btn btn-lg btn-ruby gloss mt-5 w-full"
             >
-              {t("เข้าสู่ระบบเพื่อเล่น")}
+              <Play className="size-5" aria-hidden />
+              {t("สมัครสมาชิกเพื่อรับยูสเข้าเล่น")}
             </button>
           )}
-
-          <p role="status" className={launch === "demo" ? "mt-3 rounded-2xl bg-velvet-850 px-4 py-3 text-sm text-mist" : "sr-only"}>
-            {launch === "demo" ? t("ตอนนี้เป็นข้อมูลตัวอย่าง ยังไม่ได้เชื่อมต่อระบบเกม pussy888 เมื่อเชื่อม API แล้วปุ่มนี้จะเปิดเกมทันที") : ""}
-          </p>
         </>
       ) : null}
     </Sheet>

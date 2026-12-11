@@ -3,24 +3,28 @@
 import { ArrowDownToLine, ArrowUpFromLine, Headset, ShieldCheck, Zap } from "lucide-react";
 import Link from "next/link";
 import { useI18n } from "@/i18n/client";
-import { VIP_TIERS } from "@/lib/data";
-import { tierIndexFor, useAppState, type Member } from "@/lib/store";
+import { formatMoney } from "@/lib/format";
+import { totalBalance, useAppState, type Member } from "@/lib/store";
 import { useUI } from "@/lib/ui";
+import { Emoji } from "../emoji";
 import { RollingNumber } from "../rolling-number";
+import { useTier } from "@/lib/levels";
 import { TierBadge } from "../tier-badge";
 
 const TRUST = [
-  { Icon: Zap, label: "ฝาก-ถอนออโต้" },
+  { Icon: Zap, label: "เครดิตเข้าเกมอัตโนมัติ" },
   { Icon: ShieldCheck, label: "ข้อมูลเข้ารหัส" },
   { Icon: Headset, label: "แอดมิน 24 ชม." },
 ];
 
 export function HeroActions() {
-  const { member } = useAppState();
+  const { member, loaded } = useAppState();
   const { openAuth } = useUI();
   const { t } = useI18n();
 
   if (member) return <WalletCard member={member} />;
+  // Until the server says who this is, keep the space without flashing the sign-up buttons.
+  if (!loaded) return <div className="mx-4 mt-3 h-[7.25rem] rounded-3xl bg-velvet-900/60" aria-hidden />;
 
   return (
     <div className="px-4 pt-3">
@@ -46,8 +50,9 @@ export function HeroActions() {
 }
 
 function WalletCard({ member }: { member: Member }) {
-  const tier = VIP_TIERS[tierIndexFor(member.turnover)];
   const { t, href } = useI18n();
+  const tier = useTier(member);
+  const unknown = member.gameBalance === null && member.game !== null;
 
   return (
     <section aria-label={t("กระเป๋าเงิน")} className="mx-4 mt-3 rounded-3xl border border-velvet-700 bg-[linear-gradient(160deg,var(--color-velvet-850),var(--color-velvet-900))] p-4">
@@ -55,20 +60,33 @@ function WalletCard({ member }: { member: Member }) {
         <div>
           <p className="text-sm text-mist">{t("ยอดเงินคงเหลือ")}</p>
           <p className="mt-1.5 text-[1.875rem] leading-none font-semibold text-cream tabular-nums">
-            <RollingNumber value={member.balance} prefix="฿" />
+            {unknown ? "-" : <RollingNumber value={totalBalance(member) / 100} prefix="฿" />}
           </p>
+          {member.gameCredits !== null ? (
+            <p className="mt-1.5 text-xs text-dust">{t("ในแอป pussy888 เห็น {n} เครดิต", { n: formatMoney(member.gameCredits / 100) })}</p>
+          ) : unknown ? (
+            <p className="mt-1.5 text-xs text-dust">{t("กำลังอ่านยอดจากระบบเกม")}</p>
+          ) : null}
         </div>
-        <span className="flex items-center gap-1.5 rounded-full bg-velvet-950 py-1 pr-3 pl-1.5 text-sm font-semibold text-gold-300 shadow-[inset_0_0_0_1px_var(--color-gold-700)]">
-          <TierBadge tier={tier.id} size={20} />
-          {tier.name}
-        </span>
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          {tier ? (
+            <span className="flex items-center gap-1.5 rounded-full bg-velvet-950 py-1 pr-3 pl-1.5 text-sm font-semibold text-gold-300 shadow-[inset_0_0_0_1px_var(--color-gold-700)]">
+              <TierBadge level={tier.index} size={20} />
+              {tier.tier.name}
+            </span>
+          ) : null}
+          <span className="flex items-center gap-1 text-xs font-semibold text-gold-300">
+            <Emoji name="coin" size={16} className="w-4" />
+            {t("{n} แต้ม", { n: member.points.toLocaleString("en-US") })}
+          </span>
+        </div>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3">
-        <Link href={href("/wallet")} className="btn btn-gold">
+        <Link href={href("/wallet#deposit")} className="btn btn-gold">
           <ArrowDownToLine className="size-5" aria-hidden />
           {t("ฝากเงิน")}
         </Link>
-        <Link href={href("/wallet")} className="btn btn-outline">
+        <Link href={href("/wallet#withdraw")} className="btn btn-outline">
           <ArrowUpFromLine className="size-5" aria-hidden />
           {t("ถอนเงิน")}
         </Link>

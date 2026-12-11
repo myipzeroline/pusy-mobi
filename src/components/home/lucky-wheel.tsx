@@ -1,32 +1,35 @@
 "use client";
 
-import { LoaderCircle, Timer } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { toast } from "sonner";
 import objWheel from "@/assets/art/obj-wheel.webp";
 import { useI18n } from "@/i18n/client";
 import { burst, originOf } from "@/lib/confetti";
-import { WHEEL_PRIZES, type WheelPrize } from "@/lib/data";
-import { dayKey, formatCountdown, formatMoney } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { useReducedMotion } from "@/lib/motion";
-import { appActions, useAppState } from "@/lib/store";
-import { secondsUntilMidnight, useClockSeconds, useToday } from "@/lib/time";
+import { useSiteInfo } from "@/lib/site-info";
+import { setMember, useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
+import { spinAction } from "@/server/actions";
+import { DEFAULT_ACTIVITIES } from "@/server/rules/activities";
 import { Emoji } from "../emoji";
 import { Mascot, preloadHostMood, type MascotMood } from "../mascot";
 import { SectionHeading } from "../section-heading";
 
-const PRIZES = WHEEL_PRIZES;
-
 /** The showman cat hosts the wheel: smiles while waiting, holds his breath on the spin, reacts to the result. */
 const HOST_MOODS: readonly MascotMood[] = ["happy", "wow", "love", "joy", "sad"];
 
-function hostMood(prize: WheelPrize | null, spinning: boolean): MascotMood {
+type Tone = "ruby" | "velvet" | "dark" | "gold";
+type Result = { slot: number; prize: number; n: number };
+
+function hostMood(result: Result | null, spinning: boolean, top: number): MascotMood {
   if (spinning) return "wow";
-  if (!prize) return "happy";
-  if (prize.id === "retry") return "sad";
-  return prize.tone === "gold" ? "joy" : "love";
+  if (!result) return "happy";
+  if (result.prize === 0) return "sad";
+  return result.prize === top ? "joy" : "love";
 }
-const SEG = 360 / PRIZES.length;
+
 const C = 100;
 const R = 86;
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -34,12 +37,6 @@ const round = (n: number) => Math.round(n * 100) / 100;
 function point(angle: number, radius: number): [number, number] {
   const a = ((angle - 90) * Math.PI) / 180;
   return [round(C + radius * Math.cos(a)), round(C + radius * Math.sin(a))];
-}
-
-function slicePath(i: number) {
-  const [x1, y1] = point(i * SEG, R);
-  const [x2, y2] = point((i + 1) * SEG, R);
-  return `M${C} ${C}L${x1} ${y1}A${R} ${R} 0 0 1 ${x2} ${y2}Z`;
 }
 
 const STAR_POINTS = Array.from({ length: 10 }, (_, i) => {
@@ -50,56 +47,82 @@ const STAR_POINTS = Array.from({ length: 10 }, (_, i) => {
 
 const BULBS = Array.from({ length: 16 }, (_, i) => point(i * (360 / 16) + 360 / 32, 93.5));
 
-function pickWeighted(prizes: WheelPrize[]) {
-  const total = prizes.reduce((sum, prize) => sum + prize.weight, 0);
-  let roll = Math.random() * total;
-  for (let i = 0; i < prizes.length; i++) {
-    roll -= prizes[i].weight;
-    if (roll < 0) return i;
-  }
-  return prizes.length - 1;
-}
-
-const TEXT_FILL: Record<WheelPrize["tone"], { main: string; sub: string }> = {
+const TEXT_FILL: Record<Tone, { main: string; sub: string }> = {
   ruby: { main: "var(--color-cream)", sub: "var(--color-ruby-300)" },
   velvet: { main: "var(--color-gold-300)", sub: "var(--color-mist)" },
   dark: { main: "var(--color-mist)", sub: "var(--color-dust)" },
   gold: { main: "var(--color-gold-ink)", sub: "var(--color-ruby-800)" },
 };
 
+/** The back office's default wheel, shown when the settings could not be read. */
+const FALLBACK_WHEEL = { ...DEFAULT_ACTIVITIES.wheel, prizes: DEFAULT_ACTIVITIES.wheel.prizes.map((p) => p.amount) };
+
+/**
+ * The lucky wheel staff set up on /activities: each spin costs points and pays credit (into the
+ * game, with its turnover). The server draws the slot; the wheel only turns to it.
+ * Always on the page: a guest's press asks them to log in; while staff have the wheel switched off,
+ * signed-in members see it closed.
+ */
 export function LuckyWheel() {
   const titleId = useId();
   const gid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const { member, guestSpin } = useAppState();
+  const site = useSiteInfo();
+  const { member } = useAppState();
   const { openAuth } = useUI();
   const { t, rich } = useI18n();
   const reduced = useReducedMotion();
-  const today = useToday();
   const wheelRef = useRef<HTMLDivElement>(null);
-  const pendingRef = useRef<WheelPrize | null>(null);
+  const pendingRef = useRef<Result | null>(null);
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
-  const [justWon, setJustWon] = useState<WheelPrize | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
 
-  const record = member ? member.spin : guestSpin;
-  const spunToday = today !== null && record?.day === today;
-  const prize = justWon ?? (spunToday ? (PRIZES.find((p) => p.id === record?.prizeId) ?? null) : null);
-  const nowSeconds = useClockSeconds(spunToday && !spinning);
+  const wheel = site?.wheel ?? FALLBACK_WHEEL;
+  if (wheel.prizes.length < 2) return null;
+  const open = wheel.enabled;
 
-  function spin() {
-    if (spinning || spunToday || today === null) return;
-    const index = pickWeighted(PRIZES);
-    const jitter = (Math.random() - 0.5) * SEG * 0.6;
-    const center = index * SEG + SEG / 2;
-    const base = rotation - (rotation % 360);
-    pendingRef.current = PRIZES[index];
-    // The host reacts the moment the wheel stops, so fetch those animations during the spin.
-    if (!reduced) {
-      preloadHostMood("wow");
-      preloadHostMood(hostMood(PRIZES[index], false));
+  const prizes = wheel.prizes;
+  const seg = 360 / prizes.length;
+  const top = Math.max(...prizes);
+  const toneOf = (amount: number, i: number): Tone => (amount === 0 ? "dark" : amount === top ? "gold" : i % 2 === 0 ? "ruby" : "velvet");
+  const slicePath = (i: number) => {
+    const [x1, y1] = point(i * seg, R);
+    const [x2, y2] = point((i + 1) * seg, R);
+    return `M${C} ${C}L${x1} ${y1}A${R} ${R} 0 0 1 ${x2} ${y2}Z`;
+  };
+  const spinsLeft = open && wheel.dailyLimit > 0 && member ? Math.max(0, wheel.dailyLimit - member.wheel.spinsToday) : null;
+  const short = open && member ? Math.max(0, wheel.cost - member.points) : 0;
+
+  async function spin() {
+    if (spinning) return;
+    if (!member) {
+      openAuth("login");
+      return;
     }
-    setJustWon(null);
+    if (!open) return;
     setSpinning(true);
+    setResult(null);
+    if (!reduced) preloadHostMood("wow");
+    let r;
+    try {
+      r = await spinAction();
+    } catch {
+      setSpinning(false);
+      toast.error(t("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"));
+      return;
+    }
+    if (!r.ok) {
+      setSpinning(false);
+      toast.error(t(r.message, r.vars));
+      return;
+    }
+    const won = { slot: r.data.slot, prize: r.data.prize, n: Date.now() };
+    pendingRef.current = won;
+    setMember(r.member);
+    if (!reduced) preloadHostMood(hostMood(won, false, top));
+    const jitter = (Math.random() - 0.5) * seg * 0.6;
+    const center = won.slot * seg + seg / 2;
+    const base = rotation - (rotation % 360);
     setRotation(base + 360 * 6 + (360 - center) + jitter);
     if (reduced) window.setTimeout(finish, 60);
   }
@@ -108,13 +131,13 @@ export function LuckyWheel() {
     const won = pendingRef.current;
     if (!won) return;
     pendingRef.current = null;
-    appActions.recordSpin({ day: dayKey(new Date()), prizeId: won.id }, member ? won.credit : 0);
     setSpinning(false);
-    setJustWon(won);
-    if (won.id !== "retry" && !reduced && wheelRef.current) {
-      void burst(originOf(wheelRef.current, 0.42));
-    }
+    setResult(won);
+    if (won.prize > 0 && !reduced && wheelRef.current) void burst(originOf(wheelRef.current, 0.42));
   }
+
+  const label = (amount: number) => (amount > 0 ? `฿${formatMoney(amount / 100, 0)}` : t("ลองใหม่"));
+  const sub = (amount: number) => (amount === 0 ? t("ครั้งหน้า") : amount === top ? t("รางวัลใหญ่") : t("เครดิต"));
 
   return (
     <section
@@ -127,16 +150,12 @@ export function LuckyWheel() {
         emoji="ferris-wheel"
         art={objWheel}
         className="border-t-0"
-        aside={<span className="text-sm text-mist">{t("หมุนฟรีวันละครั้ง")}</span>}
+        aside={<span className="text-sm text-mist">{t("ครั้งละ {n} แต้ม", { n: wheel.cost })}</span>}
       >
         {t("กงล้อนำโชค")}
       </SectionHeading>
 
-      <div
-        ref={wheelRef}
-        className="wheel relative mx-auto mt-6 aspect-square w-[min(18.5rem,80vw)]"
-        data-spinning={spinning}
-      >
+      <div ref={wheelRef} className="wheel relative mx-auto mt-6 aspect-square w-[min(18.5rem,80vw)]" data-spinning={spinning}>
         <div
           className="wheel-rotor absolute inset-0"
           style={{ transform: `rotate(${rotation}deg)` }}
@@ -166,40 +185,33 @@ export function LuckyWheel() {
               </linearGradient>
             </defs>
 
-            {PRIZES.map((p, i) => (
-              <path
-                key={p.id}
-                d={slicePath(i)}
-                style={{
-                  fill:
-                    p.tone === "dark"
-                      ? "var(--color-velvet-950)"
-                      : `url(#${gid}-${p.tone === "gold" ? "gold" : p.tone === "ruby" ? "ruby" : "velvet"})`,
-                  stroke: "var(--color-gold-600)",
-                }}
-                strokeWidth="0.8"
-              />
-            ))}
-
-            {PRIZES.map((p, i) => {
-              const angle = i * SEG + SEG / 2;
-              const [x, y] = point(angle, 62);
-              const fill = TEXT_FILL[p.tone];
-              const label = t(p.label);
+            {prizes.map((amount, i) => {
+              const tone = toneOf(amount, i);
               return (
-                <g key={p.id} transform={`rotate(${round(angle)} ${x} ${y})`}>
-                  <text
-                    x={x}
-                    y={y - 1}
-                    textAnchor="middle"
-                    fontSize={label.length > 4 ? 10.5 : 13}
-                    fontWeight={700}
-                    style={{ fill: fill.main }}
-                  >
-                    {label}
+                <path
+                  key={i}
+                  d={slicePath(i)}
+                  style={{
+                    fill: tone === "dark" ? "var(--color-velvet-950)" : `url(#${gid}-${tone})`,
+                    stroke: "var(--color-gold-600)",
+                  }}
+                  strokeWidth="0.8"
+                />
+              );
+            })}
+
+            {prizes.map((amount, i) => {
+              const angle = i * seg + seg / 2;
+              const [x, y] = point(angle, 62);
+              const fill = TEXT_FILL[toneOf(amount, i)];
+              const main = label(amount);
+              return (
+                <g key={i} transform={`rotate(${round(angle)} ${x} ${y})`}>
+                  <text x={x} y={y - 1} textAnchor="middle" fontSize={main.length > 5 ? 9.5 : main.length > 4 ? 10.5 : 13} fontWeight={700} style={{ fill: fill.main }}>
+                    {main}
                   </text>
                   <text x={x} y={y + 9} textAnchor="middle" fontSize={7} fontWeight={600} style={{ fill: fill.sub }}>
-                    {t(p.sub)}
+                    {sub(amount)}
                   </text>
                 </g>
               );
@@ -224,39 +236,22 @@ export function LuckyWheel() {
             </linearGradient>
           </defs>
           <circle cx={C} cy={C} r="18" fill={`url(#${gid}-hub)`} style={{ stroke: "var(--color-gold-700)" }} strokeWidth="1" />
-          <circle
-            cx={C}
-            cy={C}
-            r="13"
-            style={{ fill: "var(--color-ruby-700)", stroke: "var(--color-gold-700)" }}
-            strokeWidth="1"
-          />
+          <circle cx={C} cy={C} r="13" style={{ fill: "var(--color-ruby-700)", stroke: "var(--color-gold-700)" }} strokeWidth="1" />
           <polygon points={STAR_POINTS} style={{ fill: "var(--color-gold-300)" }} />
-          <path
-            d="M100 31 L91.6 14.2 A9.4 9.4 0 1 1 108.4 14.2 Z"
-            fill={`url(#${gid}-hub)`}
-            style={{ stroke: "var(--color-gold-700)" }}
-            strokeWidth="1"
-          />
-          <circle
-            cx="100"
-            cy="10"
-            r="3.6"
-            style={{ fill: "var(--color-ruby-500)", stroke: "var(--color-ruby-800)" }}
-            strokeWidth="0.8"
-          />
+          <path d="M100 31 L91.6 14.2 A9.4 9.4 0 1 1 108.4 14.2 Z" fill={`url(#${gid}-hub)`} style={{ stroke: "var(--color-gold-700)" }} strokeWidth="1" />
+          <circle cx="100" cy="10" r="3.6" style={{ fill: "var(--color-ruby-500)", stroke: "var(--color-ruby-800)" }} strokeWidth="0.8" />
         </svg>
 
         <Mascot
-          mood={hostMood(prize, spinning)}
+          mood={hostMood(result, spinning, top)}
           moods={HOST_MOODS}
           size={80}
-          tipKey={justWon && justWon.id !== "retry" ? justWon.id : null}
+          tipKey={result && result.prize > 0 ? `w${result.n}` : null}
           className="pointer-events-none absolute -right-4 -bottom-2 drop-shadow-[0_0.5rem_0.75rem_oklch(0.05_0.02_18/0.6)]"
         />
       </div>
 
-      <p className="sr-only">{t("รางวัลในกงล้อ: {list}", { list: PRIZES.map((p) => t(p.result)).join(", ") })}</p>
+      <p className="sr-only">{t("รางวัลในกงล้อ: {list}", { list: prizes.map((amount) => label(amount)).join(", ") })}</p>
 
       <div className="mx-auto mt-6 max-w-xs text-center">
         {spinning ? (
@@ -264,56 +259,44 @@ export function LuckyWheel() {
             <LoaderCircle className="size-5 animate-spin" aria-hidden />
             {t("กำลังหมุน…")}
           </button>
-        ) : prize ? (
-          <div role="status">
-            {prize.id === "retry" ? (
-              <>
-                <p className="font-display text-xl text-cream">{t("วันนี้ยังไม่ได้รางวัล")}</p>
-                <p className="mt-1 text-sm text-mist">{t("พรุ่งนี้กลับมาหมุนใหม่ได้อีกครั้ง")}</p>
-              </>
-            ) : (
-              <>
-                <p className="flex items-center justify-center gap-2 text-sm text-mist">
-                  <Emoji name="party-popper" size={24} className="w-6" />
-                  {t("ยินดีด้วย คุณได้รับ")}
-                </p>
-                <p className="gold-type mt-1 font-display text-[1.75rem] leading-tight font-bold">{t(prize.result)}</p>
-                {member ? (
-                  <p className="mt-1 text-sm text-mist">
-                    {prize.credit > 0
-                      ? t("เพิ่มเข้ากระเป๋าแล้ว ยอดคงเหลือ ฿{balance}", { balance: formatMoney(member.balance) })
-                      : t("ใช้ได้กับเกม pussy888 ภายในวันนี้")}
-                  </p>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => openAuth("register")}
-                    className="btn btn-lg btn-ruby gloss mt-4 w-full"
-                  >
-                    {t("สมัครสมาชิกเพื่อรับรางวัล")}
-                  </button>
-                )}
-              </>
-            )}
-            {spunToday && nowSeconds !== null ? (
-              <p className="mt-4 flex items-center justify-center gap-1.5 text-sm text-dust">
-                <Timer className="size-4" aria-hidden />
-                {rich("หมุนได้อีกครั้งใน {time}", {
-                  time: <span className="text-cream tabular-nums">{formatCountdown(secondsUntilMidnight(nowSeconds))}</span>,
-                })}
-              </p>
-            ) : null}
-          </div>
         ) : (
           <>
+            {result ? (
+              <div role="status" className="mb-4">
+                {result.prize === 0 ? (
+                  <>
+                    <p className="font-display text-xl text-cream">{t("รอบนี้ยังไม่ได้รางวัล")}</p>
+                    <p className="mt-1 text-sm text-mist">{t("ลองหมุนใหม่ได้เมื่อแต้มพอ")}</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="flex items-center justify-center gap-2 text-sm text-mist">
+                      <Emoji name="party-popper" size={24} className="w-6" />
+                      {t("ยินดีด้วย คุณได้รับ")}
+                    </p>
+                    <p className="gold-type mt-1 font-display text-[1.75rem] leading-tight font-bold">{t("เครดิตฟรี ฿{amount}", { amount: formatMoney(result.prize / 100, 0) })}</p>
+                    <p className="mt-1 text-sm text-mist">{t("เข้าเกม pussy888 ให้แล้ว")}</p>
+                  </>
+                )}
+              </div>
+            ) : null}
             <span className="glow-pulse relative block rounded-2xl">
-              <button type="button" onClick={spin} disabled={today === null} className="btn btn-lg btn-gold w-full">
-                {t("หมุนเลย")}
+              <button type="button" onClick={spin} disabled={member ? !open || short > 0 || spinsLeft === 0 : false} className="btn btn-lg btn-gold w-full">
+                {!member ? t("เข้าสู่ระบบเพื่อหมุน") : !open ? t("กงล้อปิดอยู่ชั่วคราว") : t("หมุน ใช้ {n} แต้ม", { n: wheel.cost })}
               </button>
             </span>
             <p className="mt-3 text-sm text-mist">
-              {member ? t("รางวัลเครดิตเข้ากระเป๋าทันทีที่วงล้อหยุด") : t("ลองหมุนได้เลย สมัครสมาชิกเพื่อรับรางวัลจริง")}
+              {!member || !open
+                ? t("สะสมแต้มจากการฝากและเช็คอิน แล้วใช้แต้มหมุนลุ้นเครดิตฟรี")
+                : spinsLeft === 0
+                  ? t("วันนี้หมุนครบแล้ว มาหมุนใหม่พรุ่งนี้")
+                  : short > 0
+                    ? rich("แต้มไม่พอ ขาดอีก {n} แต้ม", { n: <strong className="text-gold-300 tabular-nums">{short}</strong> })
+                    : spinsLeft !== null
+                      ? t("มีแต้ม {points} วันนี้หมุนได้อีก {n} ครั้ง", { points: member.points.toLocaleString("en-US"), n: spinsLeft })
+                      : t("มีแต้ม {points}", { points: member.points.toLocaleString("en-US") })}
             </p>
+            {wheel.turnoverX > 0 ? <p className="mt-1 text-xs text-dust">{t("เครดิตที่ได้ต้องทำยอดเล่น {x} เท่าก่อนถอน", { x: wheel.turnoverX })}</p> : null}
           </>
         )}
       </div>

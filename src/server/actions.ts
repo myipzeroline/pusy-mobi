@@ -1,0 +1,268 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { authLog, changePassword, checkLogin, createSession, REF_COOKIE, registerMember, revokeSession } from "@/server/auth";
+import { checkIn, redeemItem, spinWheel } from "@/server/activities";
+import { cancelDeposit, claimReward, confirmDeposit, createDeposit, intoGame, redeemVoucher, requestWithdrawal, setBankAccount, attachSlip } from "@/server/finance";
+import { ensureGameAccount, gamePasswordOf, setGamePassword } from "@/server/game-accounts";
+import { GAME_PASSWORD_RULE } from "@/server/game-secret";
+import { forgetLive, memberHistory, memberState, type HistoryRow, type MemberState } from "@/server/member";
+import { limitLocal, limitShared } from "@/server/ratelimit";
+import { clientInfo } from "@/server/request";
+import { clearSessionCookie, currentMemberId, sessionToken, setSessionCookie } from "@/server/session";
+import { getSettings } from "@/server/settings";
+import { saveSlip } from "@/server/uploads";
+import { q1 } from "@/server/db";
+
+/**
+ * Everything the member site's screens do. Messages are Thai source text with their values; the
+ * screen translates them (src/i18n). Every money result carries the member's fresh state.
+ * A "use server" file may export only async functions (and types): constants live elsewhere.
+ */
+
+export type Result<T = undefined> =
+  | ({ ok: true; message?: string; vars?: Record<string, string | number>; member?: MemberState | null } & ([T] extends [undefined] ? { data?: undefined } : { data: T }))
+  | { ok: false; message: string; vars?: Record<string, string | number>; login?: boolean };
+
+const no = (message: string, vars?: Record<string, string | number>): { ok: false; message: string; vars?: Record<string, string | number> } => ({ ok: false, message, vars });
+const signInFirst = { ok: false as const, message: "กรุณาเข้าสู่ระบบก่อน", login: true };
+
+const PHONE = /^0[689]\d{8}$/;
+
+const minutes = (ms: number) => Math.max(1, Math.ceil(ms / 60_000));
+
+/** The member's state after an action, with the game balance read fresh. */
+async function fresh(userId: number) {
+  return memberState(userId, { fresh: true });
+}
+
+async function member(): Promise<number | null> {
+  return currentMemberId();
+}
+
+/* ---------- sign-up, sign-in, sign-out ---------- */
+
+/** Sign in on this device and make sure there is a game account (a pussy888 hiccup must not block signing in). */
+async function signIn(userId: number, ip: string | null, userAgent: string | null) {
+  const session = await createSession(userId, { ip, userAgent });
+  await setSessionCookie(session.token, session.expiresAt);
+  const account = await ensureGameAccount(userId).catch(() => ({ ok: false as const }));
+  if (account.ok) await intoGame(userId, ip);
+}
+
+export async function registerAction(input: { phone: string; password: string; referral?: string; adult: boolean }): Promise<Result> {
+  const phone = String(input?.phone ?? "").replace(/\D/g, "");
+  const password = String(input?.password ?? "");
+  if (!PHONE.test(phone)) return no("เบอร์มือถือต้องมี 10 หลัก ขึ้นต้นด้วย 06, 08 หรือ 09");
+  if (password.length < 8 || password.length > 64) return no("รหัสผ่านต้องมี 8 ถึง 64 ตัวอักษร");
+  if (!input?.adult) return no("ยืนยันว่าคุณอายุ 18 ปีขึ้นไปก่อนสมัคร");
+  const { site } = await getSettings();
+  if (!site.registrationOpen) return no("ปิดรับสมัครสมาชิกชั่วคราว กรุณาติดต่อแอดมิน");
+  const client = await clientInfo();
+  const limit = await limitShared(`register:${client.ip ?? "unknown"}`, 5, 60 * 60_000);
+  if (!limit.ok) return no("สมัครบ่อยเกินไป ลองใหม่ในอีก {n} นาที", { n: minutes(limit.retryAfterMs) });
+  const referral = String(input?.referral ?? "").trim() || (await cookies()).get(REF_COOKIE)?.value || null;
+  const r = await registerMember({ phone, password, refCode: referral });
+  if (!r.ok) return no(r.error === "phoneTaken" ? "เบอร์นี้สมัครแล้ว กรุณาเข้าสู่ระบบ" : "ไม่สามารถสมัครด้วยเบอร์นี้ได้ กรุณาติดต่อแอดมิน");
+  await authLog("register", r.userId, phone, client);
+  await signIn(r.userId, client.ip, client.userAgent);
+  (await cookies()).delete(REF_COOKIE);
+  return { ok: true, message: "สมัครสมาชิกสำเร็จ", member: await fresh(r.userId) };
+}
+
+export async function loginAction(input: { phone: string; password: string }): Promise<Result> {
+  const phone = String(input?.phone ?? "").replace(/\D/g, "");
+  const password = String(input?.password ?? "");
+  if (!PHONE.test(phone) || !password) return no("เบอร์มือถือหรือรหัสผ่านไม่ถูกต้อง");
+  const client = await clientInfo();
+  const r = await checkLogin(phone, password, client);
+  if (!r.ok) {
+    if (r.error === "locked") return no("ใส่รหัสผิดหลายครั้ง ลองใหม่ในอีก {n} นาที", { n: r.minutes });
+    if (r.error === "suspended") return no("บัญชีนี้ถูกระงับ กรุณาติดต่อแอดมิน");
+    return no("เบอร์มือถือหรือรหัสผ่านไม่ถูกต้อง");
+  }
+  await authLog("login", r.userId, phone, client);
+  await signIn(r.userId, client.ip, client.userAgent);
+  return { ok: true, message: "เข้าสู่ระบบสำเร็จ", member: await fresh(r.userId) };
+}
+
+export async function logoutAction(): Promise<Result> {
+  const token = await sessionToken();
+  const userId = await member();
+  if (token) await revokeSession(token);
+  await clearSessionCookie();
+  if (userId) await authLog("logout", userId, null, await clientInfo());
+  return { ok: true, member: null };
+}
+
+export async function changePasswordAction(input: { current: string; next: string }): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  const next = String(input?.next ?? "");
+  if (next.length < 8 || next.length > 64) return no("รหัสผ่านต้องมี 8 ถึง 64 ตัวอักษร");
+  if (!limitLocal(`pw:${userId}`, 5, 10 * 60_000).ok) return no("ลองบ่อยเกินไป รอสักครู่");
+  const r = await changePassword(userId, String(input?.current ?? ""), next);
+  if (!r.ok) return no(r.error === "current" ? "รหัสผ่านปัจจุบันไม่ถูกต้อง" : "รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสเดิม");
+  await authLog("password_changed", userId, null, await clientInfo());
+  return { ok: true, message: "เปลี่ยนรหัสผ่านแล้ว" };
+}
+
+/* ---------- the pussy888 account ---------- */
+
+export async function gameAccountAction(): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (!limitLocal(`game-create:${userId}`, 5, 60_000).ok) return no("ลองบ่อยเกินไป รอสักครู่");
+  const r = await ensureGameAccount(userId);
+  if (!r.ok) return no("สร้างบัญชีเกมไม่สำเร็จ กรุณาลองใหม่หรือติดต่อแอดมิน");
+  await intoGame(userId, (await clientInfo()).ip);
+  return { ok: true, message: "บัญชีเกมพร้อมแล้ว", member: await fresh(userId) };
+}
+
+export async function gamePasswordAction(): Promise<Result<{ password: string }>> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (!limitLocal(`game-pw:${userId}`, 20, 60_000).ok) return no("ลองบ่อยเกินไป รอสักครู่");
+  const password = await gamePasswordOf(userId);
+  return password ? { ok: true, data: { password } } : no("อ่านรหัสผ่านเกมไม่ได้ กดตั้งรหัสใหม่ หรือติดต่อแอดมิน");
+}
+
+/** A new pussy888 password: one the member picks, or one made up. */
+export async function resetGamePasswordAction(input: { password?: string }): Promise<Result<{ password: string }>> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  const wanted = String(input?.password ?? "").trim();
+  if (wanted && !GAME_PASSWORD_RULE.test(wanted)) return no("รหัสผ่านเกมต้องมี 6 ถึง 16 ตัว มีทั้งตัวอักษรภาษาอังกฤษและตัวเลข");
+  if (!limitLocal(`game-reset:${userId}`, 5, 10 * 60_000).ok) return no("ลองบ่อยเกินไป รอสักครู่");
+  const r = await setGamePassword(userId, wanted || undefined);
+  if (!r.ok) return no(r.error === "none" ? "ยังไม่มีบัญชีเกม" : "ตั้งรหัสผ่านเกมไม่สำเร็จ กรุณาลองใหม่หรือติดต่อแอดมิน");
+  return { ok: true, message: "ตั้งรหัสผ่านเกมใหม่แล้ว", data: { password: r.password } };
+}
+
+/* ---------- money ---------- */
+
+export async function setBankAction(input: { bankCode: string; account: string; name: string }): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  const r = await setBankAccount(userId, input ?? { bankCode: "", account: "", name: "" });
+  if (!r.ok) return r;
+  return { ok: true, message: "บันทึกบัญชีรับเงินแล้ว", member: await fresh(userId) };
+}
+
+export async function createDepositAction(input: { amount: number; promotionId?: number | null }): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  const limit = await limitShared(`deposit:${userId}`, 10, 10 * 60_000);
+  if (!limit.ok) return no("สร้างรายการฝากบ่อยเกินไป ลองใหม่ในอีก {n} นาที", { n: minutes(limit.retryAfterMs) });
+  const promotionId = Number.isInteger(input?.promotionId) && Number(input.promotionId) > 0 ? Number(input.promotionId) : null;
+  const r = await createDeposit(userId, Math.round(Number(input?.amount) * 100), promotionId);
+  if (!r.ok) return r;
+  return { ok: true, member: await memberState(userId) };
+}
+
+export async function uploadSlipAction(form: FormData): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (!limitLocal(`slip:${userId}`, 10, 10 * 60_000).ok) return no("อัปโหลดถี่เกินไป รอสักครู่");
+  const depositId = Number(form.get("depositId"));
+  const file = form.get("slip");
+  const saved = await saveSlip(file instanceof File ? file : null, userId);
+  if (!saved.ok) {
+    const why = { empty: "เลือกรูปสลิปก่อน", tooBig: "ไฟล์รูปต้องไม่เกิน 8 MB", type: "รองรับเฉพาะไฟล์ PNG JPG และ WEBP", corrupt: "อ่านรูปนี้ไม่ได้ ลองถ่ายหรือบันทึกรูปใหม่" }[saved.error];
+    return no(why);
+  }
+  const r = await attachSlip(userId, depositId, saved.name);
+  if (!r.ok) return r;
+  return { ok: true, message: "แนบสลิปแล้ว", member: await memberState(userId) };
+}
+
+export async function confirmDepositAction(depositId: number): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  const r = await confirmDeposit(userId, Number(depositId));
+  if (!r.ok) return r;
+  return { ok: true, message: "แจ้งโอนแล้ว รอเจ้าหน้าที่ตรวจสอบ เครดิตจะเข้าเกมอัตโนมัติเมื่ออนุมัติ", member: await memberState(userId) };
+}
+
+export async function cancelDepositAction(depositId: number): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  await cancelDeposit(userId, Number(depositId));
+  return { ok: true, message: "ยกเลิกรายการฝากแล้ว", member: await memberState(userId) };
+}
+
+export async function withdrawAction(input: { amount: number }): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  const limit = await limitShared(`withdraw:${userId}`, 6, 10 * 60_000);
+  if (!limit.ok) return no("ส่งคำขอถี่เกินไป ลองใหม่ในอีก {n} นาที", { n: minutes(limit.retryAfterMs) });
+  const client = await clientInfo();
+  const r = await requestWithdrawal(userId, Math.round(Number(input?.amount) * 100), client.ip);
+  const account = await q1<{ username: string }>("SELECT username FROM game_accounts WHERE user_id = ?", userId);
+  if (account) forgetLive(account.username);
+  if (!r.ok) return r;
+  return { ok: true, message: "ส่งคำขอถอน ฿{amount} แล้ว รอเจ้าหน้าที่โอนเข้าบัญชีของคุณ", vars: { amount: Number(input.amount).toLocaleString("en-US") }, member: await fresh(userId) };
+}
+
+export async function claimAction(from: "cashback" | "affiliate"): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (from !== "cashback" && from !== "affiliate") return no("ไม่พบรายการนี้");
+  const r = await claimReward(userId, from);
+  if (!r.ok) return r;
+  await intoGame(userId, (await clientInfo()).ip);
+  return {
+    ok: true,
+    message: from === "cashback" ? "รับยอดเงินคืน ฿{amount} เข้าเกมแล้ว" : "โอนค่าแนะนำ ฿{amount} เข้าเกมแล้ว",
+    vars: { amount: (r.amount / 100).toLocaleString("en-US", { maximumFractionDigits: 2 }) },
+    member: await fresh(userId),
+  };
+}
+
+export async function voucherAction(code: string): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  const limit = await limitShared(`voucher:${userId}`, 8, 10 * 60_000);
+  if (!limit.ok) return no("กรอกคูปองบ่อยเกินไป ลองใหม่ในอีก {n} นาที", { n: minutes(limit.retryAfterMs) });
+  const r = await redeemVoucher(userId, String(code ?? "").slice(0, 30));
+  if (!r.ok) return r;
+  await intoGame(userId, (await clientInfo()).ip);
+  return { ok: true, message: "ใช้คูปองแล้ว รับ ฿{amount} เข้าเกม", vars: { amount: (r.amount / 100).toLocaleString("en-US", { maximumFractionDigits: 2 }) }, member: await fresh(userId) };
+}
+
+export async function historyAction(): Promise<Result<{ rows: HistoryRow[] }>> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  return { ok: true, data: { rows: await memberHistory(userId, 40) } };
+}
+
+/* ---------- activities ---------- */
+
+export async function spinAction(): Promise<Result<{ slot: number; prize: number; spinsLeft: number | null }>> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (!limitLocal(`spin:${userId}`, 10, 10_000).ok) return no("หมุนถี่เกินไป รอสักครู่");
+  const r = await spinWheel(userId);
+  if (!r.ok) return r;
+  if (r.prize > 0) await intoGame(userId, (await clientInfo()).ip);
+  return { ok: true, data: { slot: r.slot, prize: r.prize, spinsLeft: r.spinsLeft }, member: await fresh(userId) };
+}
+
+export async function checkinAction(): Promise<Result<{ day: number; points: number }>> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (!limitLocal(`checkin:${userId}`, 10, 10_000).ok) return no("ลองบ่อยเกินไป รอสักครู่");
+  const r = await checkIn(userId);
+  if (!r.ok) return r;
+  return { ok: true, data: { day: r.day, points: r.points }, member: await memberState(userId) };
+}
+
+export async function redeemAction(itemId: string): Promise<Result<{ credit: number }>> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (!limitLocal(`redeem:${userId}`, 10, 10_000).ok) return no("ลองบ่อยเกินไป รอสักครู่");
+  const r = await redeemItem(userId, String(itemId ?? ""));
+  if (!r.ok) return r;
+  await intoGame(userId, (await clientInfo()).ip);
+  return { ok: true, data: { credit: r.credit }, member: await fresh(userId) };
+}

@@ -1,12 +1,10 @@
 export const SITE = {
   name: "pussykh",
-  /** TODO: เปลี่ยนเป็นโดเมนจริงก่อนเปิดใช้งาน */
-  url: "https://pussykh.com",
-  /** TODO: เปลี่ยนเป็น LINE Official Account จริง */
+  /** The public address (links in metadata, share text): NEXT_PUBLIC_SITE_URL in .env.local */
+  url: process.env.NEXT_PUBLIC_SITE_URL || "https://pussykh.com",
+  /** Fallback only: the LINE ID staff set in the back office (/settings) is what screens show. */
   lineId: "@pussykh",
 } as const;
-
-export const LINE_CHAT_URL = `https://line.me/R/ti/p/${encodeURIComponent(SITE.lineId)}`;
 
 export function lineShareUrl(text: string) {
   return `https://line.me/R/share?text=${encodeURIComponent(text)}`;

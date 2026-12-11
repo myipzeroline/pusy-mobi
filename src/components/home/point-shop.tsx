@@ -1,0 +1,102 @@
+"use client";
+
+import { LoaderCircle } from "lucide-react";
+import { useId, useState } from "react";
+import { toast } from "sonner";
+import objGifts from "@/assets/art/obj-gifts.webp";
+import { useI18n } from "@/i18n/client";
+import { cx, formatMoney } from "@/lib/format";
+import { useSiteInfo } from "@/lib/site-info";
+import { setMember, useAppState } from "@/lib/store";
+import { useUI } from "@/lib/ui";
+import { redeemAction } from "@/server/actions";
+import { Emoji } from "../emoji";
+import { SectionHeading } from "../section-heading";
+
+/** Trade points for credit (packages staff set on /activities); the credit goes straight into the game. */
+export function PointShop() {
+  const titleId = useId();
+  const site = useSiteInfo();
+  const { member } = useAppState();
+  const { openAuth } = useUI();
+  const { t, rich } = useI18n();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const shop = site?.shop;
+  if (!shop?.enabled || shop.items.length === 0) return null;
+
+  async function redeem(id: string) {
+    if (!member) {
+      openAuth("login");
+      return;
+    }
+    setBusy(id);
+    try {
+      const r = await redeemAction(id);
+      if (!r.ok) {
+        toast.error(t(r.message, r.vars));
+        return;
+      }
+      setMember(r.member);
+      toast.success(t("แลกเครดิต ฿{amount} เข้าเกมแล้ว", { amount: formatMoney(r.data.credit / 100, 0) }));
+    } catch {
+      toast.error(t("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section id="shop" aria-labelledby={titleId} className="scroll-mt-32 px-4 pt-10">
+      <SectionHeading
+        id={titleId}
+        emoji="wrapped-gift"
+        art={objGifts}
+        aside={
+          member ? (
+            <span className="text-sm text-mist">
+              {rich("มี {n} แต้ม", { n: <strong className="font-semibold text-gold-300 tabular-nums">{member.points.toLocaleString("en-US")}</strong> })}
+            </span>
+          ) : undefined
+        }
+      >
+        {t("แลกแต้มเป็นเครดิต")}
+      </SectionHeading>
+      <ul className="mt-4 grid grid-cols-2 gap-2">
+        {shop.items.map((item) => {
+          const short = member ? Math.max(0, item.points - member.points) : 0;
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => redeem(item.id)}
+                disabled={busy !== null || (member !== null && short > 0)}
+                className={cx(
+                  "flex h-full w-full flex-col items-center gap-1 rounded-2xl border p-3 text-center transition-colors",
+                  member && short === 0 ? "border-gold-600 bg-ruby-900 hover:bg-ruby-800" : "border-velvet-700 bg-velvet-900",
+                )}
+              >
+                <Emoji name="money-bag" size={40} className="w-10" />
+                <span className="font-display text-lg font-bold text-gold-300 tabular-nums">฿{formatMoney(item.credit / 100, 0)}</span>
+                <span className="text-sm text-mist tabular-nums">{t("{n} แต้ม", { n: item.points.toLocaleString("en-US") })}</span>
+                <span className="mt-1 inline-flex min-h-8 items-center gap-1 rounded-full bg-gold-400 px-3 text-xs font-semibold text-gold-ink">
+                  {busy === item.id ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> : null}
+                  {!member ? t("เข้าสู่ระบบเพื่อแลก") : short > 0 ? t("ขาด {n} แต้ม", { n: short }) : t("แลกเลย")}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-xs text-dust">
+        {[
+          shop.perMemberDaily > 0 ? t("แลกได้วันละ {n} ครั้ง", { n: shop.perMemberDaily }) : null,
+          shop.turnoverX > 0 ? t("เครดิตที่ได้ต้องทำยอดเล่น {x} เท่าก่อนถอน", { x: shop.turnoverX }) : null,
+          shop.requireDeposit ? t("ต้องมียอดฝากอย่างน้อย ฿{amount} ใน {days} วันล่าสุด", { amount: formatMoney(shop.minDeposit / 100, 0), days: shop.withinDays }) : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+    </section>
+  );
+}

@@ -2,40 +2,54 @@
 
 import Link from "next/link";
 import { useI18n } from "@/i18n/client";
-import { VIP_TIERS } from "@/lib/data";
-import { tierIndexFor, useAppState } from "@/lib/store";
+import { formatMoney } from "@/lib/format";
+import { useTier } from "@/lib/levels";
+import { totalBalance, useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
 import { Emoji } from "./emoji";
 import { LanguageButton } from "./language-switcher";
 import { TierBadge } from "./tier-badge";
+import { BrandMark } from "./brand-mark";
+import { useSiteInfo } from "@/lib/site-info";
 
 export function AppHeader() {
-  const { member } = useAppState();
+  const { member, loaded } = useAppState();
   const { openAuth, openAccount } = useUI();
   const { t, href } = useI18n();
-  const tier = member ? VIP_TIERS[tierIndexFor(member.turnover)] : null;
+  const tier = useTier(member);
+  const brandName = useSiteInfo()?.brand.name ?? "pussykh";
 
   return (
     <header className="sticky top-0 z-(--z-header) flex h-14 items-center justify-between gap-3 border-b border-gold-700 bg-[linear-gradient(180deg,var(--color-ruby-700),var(--color-ruby-800))] px-4">
-      <Link href={href("/")} className="wordmark -my-2 py-2" aria-label={t("pussykh หน้าแรก")}>
-        pussy<span className="kh">kh</span>
+      <Link href={href("/")} className="wordmark -my-2 py-2" aria-label={t("{name} หน้าแรก", { name: brandName })}>
+        <BrandMark />
       </Link>
 
       <div className="flex items-center gap-2">
         <LanguageButton />
-        {member && tier ? (
+        {member ? (
           <button
             type="button"
             onClick={openAccount}
             className="flex min-h-11 items-center gap-2 rounded-full bg-ruby-900 py-1 pr-3 pl-1 text-sm text-gold-300 shadow-[inset_0_0_0_1px_var(--color-gold-700)] transition-colors hover:bg-velvet-850"
-            aria-label={t("บัญชีของฉัน ระดับ {tier}", { tier: tier.name })}
+            aria-label={tier ? t("บัญชีของฉัน ระดับ {tier}", { tier: tier.tier.name }) : t("บัญชีของฉัน")}
           >
             <span className="grid size-9 place-items-center rounded-full bg-velvet-800 shadow-[inset_0_0_0_2px_var(--color-gold-500)]">
               <Emoji name="cat-face" size={24} className="w-6" />
             </span>
-            <TierBadge tier={tier.id} size={18} />
-            <span className="font-semibold">{tier.name}</span>
+            {tier ? (
+              <>
+                <TierBadge level={tier.index} size={18} />
+                <span className="font-semibold">{tier.tier.name}</span>
+              </>
+            ) : (
+              <span className="font-semibold tabular-nums">
+                {member.gameBalance === null && member.game ? t("บัญชี") : `฿${formatMoney(totalBalance(member) / 100, 0)}`}
+              </span>
+            )}
           </button>
+        ) : !loaded ? (
+          <span className="h-11 w-24 rounded-full bg-ruby-900/60" aria-hidden />
         ) : (
           <button
             type="button"
