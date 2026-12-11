@@ -59,8 +59,9 @@ const DEFAULTS = {
     phone: "02-000-0000",
     announcement: "",
     announcementI18n: {},
-    gameAndroidUrl: "",
-    gameIosUrl: "",
+    // Android: pussy888's download page. iPhone: the web version, played in Safari.
+    gameAndroidUrl: "https://download.pussy888.com/",
+    gameIosUrl: "https://pussy888.mobi/",
   } as SiteSettings,
   points: DEFAULT_POINT_RULE as PointRule,
   activities: DEFAULT_ACTIVITIES as ActivitySettings,
