@@ -28,9 +28,14 @@ type SheetProps = {
  */
 export function Sheet({ open, onClose, title, titleId, children, art, artPosition, hero }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  // The dialog's close event also fires when this component closes it because `open` went false (another
+  // sheet took over, e.g. sign-in → contact). Only a close the member made (Escape) is reported: passing
+  // ours on as well would close the sheet that just opened.
+  const openRef = useRef(open);
   const { t } = useI18n();
 
   useEffect(() => {
+    openRef.current = open;
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
@@ -59,7 +64,9 @@ export function Sheet({ open, onClose, title, titleId, children, art, artPositio
       ref={ref}
       className="sheet"
       aria-labelledby={titleId}
-      onClose={onClose}
+      onClose={() => {
+        if (openRef.current) onClose();
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

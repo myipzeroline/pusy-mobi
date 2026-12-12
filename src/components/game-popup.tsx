@@ -93,10 +93,7 @@ export function GamePopupHost() {
               <button
                 type="button"
                 autoFocus
-                onClick={() => {
-                  close();
-                  openContact();
-                }}
+                onClick={() => popup.next("run" in action ? action.run : openContact)}
                 className="btn btn-lg btn-ruby gloss w-full"
               >
                 {action.label}

@@ -11,7 +11,7 @@ import type { MascotMood } from "@/components/mascot";
 
 export type PopupTone = "success" | "reward" | "info" | "error";
 
-export type PopupAction = { label: string; href: string } | { label: string; contact: true };
+export type PopupAction = { label: string; href: string } | { label: string; contact: true } | { label: string; run: () => void };
 
 export type PopupInput = {
   tone: PopupTone;
@@ -21,12 +21,14 @@ export type PopupInput = {
   message?: string;
   /** a labelled note under the message, e.g. the staff's reason */
   detail?: { label: string; text: string } | null;
-  /** a second button: go somewhere, or open the contact sheet */
+  /** a second button: go somewhere, open the contact sheet, or do something once the popup has closed */
   action?: PopupAction | null;
   /** the host's face; by default from the tone */
   mood?: MascotMood;
   /** the same news is shown once per visit (e.g. "deposit-123", told by two parts of the page) */
   key?: string;
+  /** after it closes, e.g. put the cursor back in the field that was wrong */
+  onClose?: () => void;
 };
 
 export type Popup = PopupInput & { id: number };
@@ -53,11 +55,14 @@ export const popup = {
   reward: (p: Omit<PopupInput, "tone">) => show({ ...p, tone: "reward" }),
   info: (p: Omit<PopupInput, "tone">) => show({ ...p, tone: "info" }),
   error: (p: Omit<PopupInput, "tone">) => show({ ...p, tone: "error" }),
-  /** Close the popup showing; the next one in line follows. */
-  next() {
+  /** Close the popup showing; the next one in line follows. `then` runs once it has closed. */
+  next(then?: () => void) {
     if (queue.length === 0) return;
+    const closed = queue[0];
     queue = queue.length === 1 ? EMPTY : queue.slice(1);
     emit();
+    // After the dialog has closed and handed focus back, so whatever these focus or open keeps it.
+    for (const fn of [closed.onClose, then]) if (fn) setTimeout(fn, 60);
   },
 };
 

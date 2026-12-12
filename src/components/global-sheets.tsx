@@ -18,7 +18,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import Link from "next/link";
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { popup } from "@/lib/popup";
 import sceneStage from "@/assets/art/scene-stage.webp";
@@ -27,7 +27,7 @@ import { useI18n } from "@/i18n/client";
 import { cx, formatMoney, maskPhone } from "@/lib/format";
 import { SITE } from "@/lib/site";
 import { lineChatUrl, useSiteInfo } from "@/lib/site-info";
-import { setMember, totalBalance, useAppState } from "@/lib/store";
+import { sessionEndTold, setMember, totalBalance, useAppState, type SessionEnd } from "@/lib/store";
 import { useUI, type AuthMode } from "@/lib/ui";
 import { showWalletTab } from "@/lib/wallet-tabs";
 import { loginAction, logoutAction, registerAction } from "@/server/actions";
@@ -46,8 +46,49 @@ export function GlobalSheets() {
       <ContactSheet />
       <AccountSheet />
       <LanguageSheet />
+      <SessionEndNotice />
     </>
   );
+}
+
+/* ---------------------------------------------------------------- Signed out elsewhere */
+
+const SESSION_END: Record<SessionEnd, { title: string; message: string }> = {
+  replaced: {
+    title: "บัญชีนี้เข้าสู่ระบบจากเครื่องอื่น",
+    message: "บัญชีหนึ่งเข้าได้ทีละเครื่อง เครื่องนี้จึงออกจากระบบแล้ว ถ้าไม่ใช่คุณ เข้าสู่ระบบแล้วเปลี่ยนรหัสผ่านทันที",
+  },
+  revoked: {
+    title: "ออกจากระบบแล้ว",
+    message: "ข้อมูลบัญชีของคุณมีการเปลี่ยนแปลง กรุณาเข้าสู่ระบบอีกครั้ง หากเข้าไม่ได้ ติดต่อแอดมินได้เลย",
+  },
+  idle: {
+    title: "ออกจากระบบแล้ว",
+    message: "ไม่ได้ใช้งานนานเกินไป กรุณาเข้าสู่ระบบอีกครั้ง",
+  },
+  gone: {
+    title: "กรุณาเข้าสู่ระบบอีกครั้ง",
+    message: "การเข้าสู่ระบบครั้งก่อนหมดอายุแล้ว เข้าสู่ระบบอีกครั้งเพื่อทำรายการต่อ",
+  },
+};
+
+/** Tells a member why this device was signed out (once), with the way back in. */
+function SessionEndNotice() {
+  const { ended } = useAppState();
+  const { openAuth } = useUI();
+  const { t } = useI18n();
+  useEffect(() => {
+    if (!ended) return;
+    sessionEndTold();
+    const said = SESSION_END[ended];
+    popup.info({
+      mood: "sad",
+      title: t(said.title),
+      message: t(said.message),
+      action: { label: t("เข้าสู่ระบบ"), run: () => openAuth("login") },
+    });
+  }, [ended, openAuth, t]);
+  return null;
 }
 
 /* ---------------------------------------------------------------- Auth */
@@ -65,13 +106,19 @@ function AuthSheet() {
   const { t } = useI18n();
   const titleId = useId();
   const tabsId = useId();
+  // The phone number typed in one form, carried to the other ("already registered? sign in"), for this opening only.
+  const [carried, setCarried] = useState<{ session: number; phone: string } | null>(null);
+  const switchTo = (mode: AuthMode, phone = "") => {
+    setCarried(phone ? { session: authSession, phone } : null);
+    setAuthMode(mode);
+  };
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
     const next = (index + 1) % MODES.length;
-    setAuthMode(MODES[next].id);
+    switchTo(MODES[next].id);
     tabRefs.current[next]?.focus();
   };
 
@@ -106,7 +153,7 @@ function AuthSheet() {
               aria-controls={`${tabsId}-panel`}
               tabIndex={selected ? 0 : -1}
               onKeyDown={(event) => onTabKeyDown(event, i)}
-              onClick={() => setAuthMode(mode.id)}
+              onClick={() => switchTo(mode.id)}
               // Drawn as the lobby's game button when chosen (.game-tab, from aria-selected)
               className="game-tab flex min-h-12 items-center justify-center gap-2 rounded-xl font-display text-base font-semibold"
             >
@@ -121,8 +168,9 @@ function AuthSheet() {
         <AuthForm
           key={`${authMode}-${authSession}`}
           mode={authMode}
+          initialPhone={carried?.session === authSession ? carried.phone : ""}
           onDone={closeSheet}
-          onSwitchMode={setAuthMode}
+          onSwitchMode={switchTo}
           onForgot={openContact}
         />
       </div>
@@ -134,6 +182,10 @@ type Values = { phone: string; password: string; referral: string; adult: boolea
 type FieldName = "phone" | "password" | "adult" | "referral";
 
 const PHONE_PATTERN = /^0[689]\d{8}$/;
+
+/** Server refusals that come with a way forward in their popup. */
+const PHONE_TAKEN = "เบอร์นี้สมัครแล้ว กรุณาเข้าสู่ระบบ";
+const NEEDS_ADMIN = new Set(["ใส่รหัสผิดหลายครั้ง ลองใหม่ในอีก {n} นาที", "บัญชีนี้ถูกระงับ กรุณาติดต่อแอดมิน", "ปิดรับสมัครสมาชิกชั่วคราว กรุณาติดต่อแอดมิน", "ไม่สามารถสมัครด้วยเบอร์นี้ได้ กรุณาติดต่อแอดมิน"]);
 
 /** Returns Thai source messages; they are translated where they are shown. */
 function validate(mode: AuthMode, values: Values) {
@@ -148,18 +200,21 @@ function validate(mode: AuthMode, values: Values) {
 
 function AuthForm({
   mode,
+  initialPhone,
   onDone,
   onSwitchMode,
   onForgot,
 }: {
   mode: AuthMode;
+  initialPhone: string;
   onDone: () => void;
-  onSwitchMode: (mode: AuthMode) => void;
+  /** to the other form, taking the phone number typed so far */
+  onSwitchMode: (mode: AuthMode, phone: string) => void;
   onForgot: () => void;
 }) {
   const { t } = useI18n();
   const brandName = useSiteInfo()?.brand.name ?? SITE.name;
-  const [values, setValues] = useState<Values>({ phone: "", password: "", referral: "", adult: false });
+  const [values, setValues] = useState<Values>({ phone: initialPhone, password: "", referral: "", adult: false });
   const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -183,9 +238,17 @@ function AuthForm({
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
+    const title = register ? t("สมัครสมาชิกไม่สำเร็จ") : t("เข้าสู่ระบบไม่สำเร็จ");
+    const focus = (field: FieldName) => () => {
+      const input = document.getElementById(ids[field]);
+      input?.focus();
+      // Typing again replaces what was wrong.
+      if (input instanceof HTMLInputElement && input.type !== "checkbox") input.select();
+    };
     const firstInvalid = (["phone", "password", "adult"] as const).find((field) => errors[field]);
     if (firstInvalid) {
-      document.getElementById(ids[firstInvalid])?.focus();
+      // Said in a popup and under the field; closing the popup puts the cursor there.
+      popup.error({ title, message: t(errors[firstInvalid]!), onClose: focus(firstInvalid) });
       return;
     }
     setPending(true);
@@ -194,14 +257,20 @@ function AuthForm({
         ? await registerAction({ phone: values.phone, password: values.password, referral: values.referral, adult: values.adult })
         : await loginAction({ phone: values.phone, password: values.password });
       if (!r.ok) {
-        const field = r.field;
-        if (field === "phone" || field === "password" || field === "adult" || field === "referral") {
-          // Said under the field itself.
-          setServerError({ field, message: r.message, vars: r.vars });
-          document.getElementById(ids[field])?.focus();
-        } else {
-          popup.error({ title: register ? t("สมัครสมาชิกไม่สำเร็จ") : t("เข้าสู่ระบบไม่สำเร็จ"), message: t(r.message, r.vars) });
-        }
+        const field = r.field === "phone" || r.field === "password" || r.field === "adult" || r.field === "referral" ? r.field : null;
+        // Also kept under its field until it is edited.
+        if (field) setServerError({ field, message: r.message, vars: r.vars });
+        popup.error({
+          title,
+          message: t(r.message, r.vars),
+          onClose: field ? focus(field) : undefined,
+          action:
+            r.message === PHONE_TAKEN
+              ? { label: t("เข้าสู่ระบบด้วยเบอร์นี้"), run: () => onSwitchMode("login", values.phone) }
+              : NEEDS_ADMIN.has(r.message)
+                ? { label: t("ติดต่อแอดมิน"), contact: true }
+                : null,
+        });
         return;
       }
       setMember(r.member);
@@ -214,7 +283,12 @@ function AuthForm({
           action: { label: t("ฝากเงินเลย"), href: "/wallet" },
         });
       } else {
-        toast.success(t("เข้าสู่ระบบสำเร็จ"), { description: t("ยินดีต้อนรับกลับ เลือกเกมที่อยากเล่นได้เลย") });
+        popup.success({
+          mood: "happy",
+          title: t("เข้าสู่ระบบสำเร็จ"),
+          message: t("ยินดีต้อนรับกลับ เลือกเกมที่อยากเล่นได้เลย"),
+          action: { label: t("เล่นเกมเลย"), href: "/#games" },
+        });
       }
     } catch {
       toast.error(t("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"));
@@ -260,6 +334,8 @@ function AuthForm({
               name="password"
               type={showPassword ? "text" : "password"}
               autoComplete={register ? "new-password" : "current-password"}
+              // The phone number came along from the other form: the password is what is left to type.
+              autoFocus={initialPhone !== ""}
               value={values.password}
               onChange={(e) => edit("password", { password: e.target.value })}
               onBlur={() => setTouched((touchedNow) => ({ ...touchedNow, password: true }))}
@@ -351,12 +427,12 @@ function AuthForm({
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 text-sm">
         {register ? (
-          <button type="button" onClick={() => onSwitchMode("login")} className="min-h-11 text-mist hover:text-cream">
+          <button type="button" onClick={() => onSwitchMode("login", values.phone)} className="min-h-11 text-mist hover:text-cream">
             {t("มีบัญชีแล้ว?")} <span className="font-semibold text-gold-300">{t("เข้าสู่ระบบ")}</span>
           </button>
         ) : (
           <>
-            <button type="button" onClick={() => onSwitchMode("register")} className="min-h-11 text-mist hover:text-cream">
+            <button type="button" onClick={() => onSwitchMode("register", values.phone)} className="min-h-11 text-mist hover:text-cream">
               {t("ยังไม่มีบัญชี?")} <span className="font-semibold text-gold-300">{t("สมัครฟรี")}</span>
             </button>
             <button type="button" onClick={onForgot} className="min-h-11 text-mist underline underline-offset-4 hover:text-cream">

@@ -144,7 +144,7 @@ export async function gamePasswordAction(): Promise<Result<{ password: string }>
   if (!userId) return signInFirst;
   if (!limitLocal(`game-pw:${userId}`, 20, 60_000).ok) return no("ลองบ่อยเกินไป รอสักครู่");
   const password = await gamePasswordOf(userId);
-  return password ? { ok: true, data: { password } } : no("อ่านรหัสผ่านเกมไม่ได้ กดตั้งรหัสใหม่ หรือติดต่อแอดมิน");
+  return password ? { ok: true, data: { password } } : no("ดูรหัสผ่านเกมไม่ได้ในตอนนี้ กดตั้งรหัสใหม่ หรือติดต่อแอดมิน");
 }
 
 /** A new pussy888 password: one the member picks, or one made up. */

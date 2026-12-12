@@ -7,7 +7,7 @@ import { popup } from "@/lib/popup";
 import { useI18n } from "@/i18n/client";
 import { cx } from "@/lib/format";
 import { useSiteInfo } from "@/lib/site-info";
-import { setMember, useAppState } from "@/lib/store";
+import { sessionEnded, setMember, useAppState } from "@/lib/store";
 import { gameAccountAction, gamePasswordAction, resetGamePasswordAction } from "@/server/actions";
 
 /**
@@ -26,6 +26,12 @@ export function GameAccountCard({ className, compact = false }: { className?: st
 
   if (!member) return null;
 
+  /** A refusal: signed out elsewhere gets its own popup, anything else says what could not be done. */
+  function failed(r: { message: string; vars?: Record<string, string | number>; login?: boolean }, title: string) {
+    if (r.login) void sessionEnded();
+    else popup.error({ title, message: t(r.message, r.vars) });
+  }
+
   async function copy(text: string, what: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -43,7 +49,7 @@ export function GameAccountCard({ className, compact = false }: { className?: st
     setBusy("show");
     try {
       const r = await gamePasswordAction();
-      if (!r.ok) popup.error({ title: t("ดูรหัสผ่านไม่ได้"), message: t(r.message, r.vars) });
+      if (!r.ok) failed(r, t("ดูรหัสผ่านไม่ได้"));
       else {
         setPassword(r.data.password);
         setShown(true);
@@ -58,7 +64,7 @@ export function GameAccountCard({ className, compact = false }: { className?: st
     setBusy("reset");
     try {
       const r = await resetGamePasswordAction({});
-      if (!r.ok) popup.error({ title: t("ตั้งรหัสผ่านใหม่ไม่สำเร็จ"), message: t(r.message, r.vars) });
+      if (!r.ok) failed(r, t("ตั้งรหัสผ่านใหม่ไม่สำเร็จ"));
       else {
         setPassword(r.data.password);
         setShown(true);
@@ -78,7 +84,7 @@ export function GameAccountCard({ className, compact = false }: { className?: st
     setBusy("create");
     try {
       const r = await gameAccountAction();
-      if (!r.ok) popup.error({ title: t("สร้างบัญชีเกมไม่สำเร็จ"), message: t(r.message, r.vars) });
+      if (!r.ok) failed(r, t("สร้างบัญชีเกมไม่สำเร็จ"));
       else {
         setMember(r.member);
         popup.success({ mood: "happy", title: t("บัญชีเกมพร้อมแล้ว"), message: t("ดูยูสเซอร์และรหัสผ่านได้ที่นี่ แล้วเข้าเล่นในแอป pussy888 ได้เลย") });

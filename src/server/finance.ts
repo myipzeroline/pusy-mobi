@@ -56,13 +56,13 @@ export async function setBankAccount(userId: number, input: { bankCode: string; 
   const name = String(input.name ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
   if (!BANKS.some((b) => b.code === bankCode)) return fail("เลือกธนาคาร");
   // Staff choose which banks members may link (back office: bank list).
-  if (!memberBanks((await getSettings()).banks).includes(bankCode)) return fail("ธนาคารนี้ยังไม่เปิดให้ผูกบัญชี กรุณาเลือกธนาคารอื่น");
+  if (!memberBanks((await getSettings()).banks).includes(bankCode)) return fail("ยังไม่รองรับธนาคารนี้ กรุณาเลือกธนาคารอื่น");
   if (account.length < 10 || account.length > 15) return fail("เลขบัญชีต้องเป็นตัวเลข 10 ถึง 15 หลัก");
   if (name.length < 4 || !name.includes(" ")) return fail("กรอกชื่อและนามสกุลตามบัญชีธนาคาร");
   const me = await q1<{ phone: string | null; bank_account: string | null }>("SELECT phone, bank_account FROM users WHERE id = ?", userId);
   if (!me) return fail("ไม่พบบัญชีนี้");
-  if (me.bank_account) return fail("ตั้งบัญชีรับเงินไว้แล้ว ถ้าต้องการเปลี่ยนกรุณาติดต่อแอดมิน");
-  if (await isBlocked({ phone: me.phone, bankCode, bankAccount: account, name, bankName: name })) return fail("บัญชีนี้ใช้งานไม่ได้ กรุณาติดต่อแอดมิน");
+  if (me.bank_account) return fail("คุณเพิ่มบัญชีธนาคารไว้แล้ว ถ้าต้องการเปลี่ยน กรุณาติดต่อแอดมิน");
+  if (await isBlocked({ phone: me.phone, bankCode, bankAccount: account, name, bankName: name })) return fail("ใช้บัญชีธนาคารนี้ไม่ได้ กรุณาติดต่อแอดมิน");
   try {
     const changed = await run(
       "UPDATE users SET bank_code = ?, bank_account = ?, bank_name = ?, name = IF(name = '', ?, name) WHERE id = ? AND bank_account IS NULL",
@@ -72,7 +72,7 @@ export async function setBankAccount(userId: number, input: { bankCode: string; 
       name,
       userId,
     );
-    return changed.changes ? { ok: true } : fail("ตั้งบัญชีรับเงินไว้แล้ว ถ้าต้องการเปลี่ยนกรุณาติดต่อแอดมิน");
+    return changed.changes ? { ok: true } : fail("คุณเพิ่มบัญชีธนาคารไว้แล้ว ถ้าต้องการเปลี่ยน กรุณาติดต่อแอดมิน");
   } catch (error) {
     if ((error as { errno?: number }).errno === 1062) return fail("เลขบัญชีนี้มีผู้ใช้งานแล้ว");
     throw error;
@@ -121,7 +121,7 @@ export async function createDeposit(userId: number, baseAmount: number, promotio
   const bank = await q1<{ id: number; bank_code: string; account_no: string; account_name: string }>(
     "SELECT id, bank_code, account_no, account_name FROM bank_accounts WHERE kind = 'deposit' AND active = 1 AND archived_at IS NULL ORDER BY sort, id LIMIT 1",
   );
-  if (!bank) return fail("ยังไม่ได้ตั้งค่าบัญชีรับเงิน กรุณาติดต่อแอดมิน");
+  if (!bank) return fail("ตอนนี้ฝากแบบโอนผ่านบัญชีธนาคารไม่ได้ชั่วคราว กรุณาติดต่อแอดมิน");
   const step = gameStep();
   const held = await tolerateMissingColumn(async () => (await q("SELECT match_slot FROM deposits LIMIT 0"), true), false);
   // 10 to 90 satang first (at 10 baht a credit), then up to ฿9.90 when those are all taken.
@@ -159,7 +159,7 @@ export async function createDeposit(userId: number, baseAmount: number, promotio
         throw error;
       }
     }
-    return fail("มีรายการฝากยอดนี้รออยู่มาก กรุณาลองยอดอื่นหรือรอสักครู่");
+    return fail("ตอนนี้ฝากยอดนี้ไม่ได้ ลองเปลี่ยนยอด หรือรอสักครู่แล้วลองใหม่");
   });
 }
 
@@ -202,7 +202,7 @@ export async function requestWithdrawal(userId: number, amount: number, ip: stri
   const read = () =>
     q1<User>("SELECT status, balance, turnover_required, bank_code, bank_account, bank_name, phone, name FROM users WHERE id = ? AND role = 'member'", userId);
   let user = await read();
-  if (!user || user.status !== "active") return fail("บัญชีนี้ใช้งานไม่ได้");
+  if (!user || user.status !== "active") return fail("บัญชีของคุณใช้งานไม่ได้ในตอนนี้ กรุณาติดต่อแอดมิน");
   if (!user.bank_code || !user.bank_account || !user.bank_name) return fail("กรุณาเพิ่มบัญชีธนาคารก่อนถอนเงิน");
   if (await isBlocked({ phone: user.phone, bankCode: user.bank_code, bankAccount: user.bank_account, name: user.name, bankName: user.bank_name })) {
     return fail("บัญชีนี้ถูกระงับการถอนเงิน กรุณาติดต่อเจ้าหน้าที่");
@@ -223,7 +223,7 @@ export async function requestWithdrawal(userId: number, amount: number, ip: stri
   /** Inside the transaction that takes the money: the checks that a race could change. */
   const record = async (): Promise<number> => {
     const u = (await q1<User>("SELECT status, balance, turnover_required, bank_code, bank_account, bank_name, phone, name FROM users WHERE id = ? FOR UPDATE", userId))!;
-    if (u.status !== "active" || !u.bank_code || !u.bank_account || !u.bank_name) throw new Refusal(fail("บัญชีนี้ใช้งานไม่ได้"));
+    if (u.status !== "active" || !u.bank_code || !u.bank_account || !u.bank_name) throw new Refusal(fail("บัญชีของคุณใช้งานไม่ได้ในตอนนี้ กรุณาติดต่อแอดมิน"));
     const today = Number(
       (await q1<{ n: number }>("SELECT COUNT(*) AS n FROM withdrawals WHERE user_id = ? AND created_at >= ? AND status <> 'rejected'", userId, dayStartMs(dayKey(now))))?.n ?? 0,
     );
@@ -260,11 +260,11 @@ export async function requestWithdrawal(userId: number, amount: number, ip: stri
       id = await record();
     });
     if (outcome.status === "done") return { ok: true, id };
-    if (outcome.status === "unknown") return fail("ยังไม่ได้คำตอบจากระบบเกม ระบบจะตรวจสอบให้อัตโนมัติ กรุณาลองถอนใหม่อีกครั้งในอีกสักครู่");
+    if (outcome.status === "unknown") return fail("เกมยังไม่ตอบกลับ เครดิตของคุณไม่หาย ลองถอนใหม่อีกครั้งในอีกสักครู่");
     if (outcome.reason === "inGame") return fail("กรุณาออกจากเกม pussy888 ก่อน แล้วกดถอนเงินอีกครั้ง");
     if (outcome.reason === "insufficient") return fail("ยอดเงินในเกมไม่พอ");
     if (outcome.reason === "none" || outcome.reason === "noAccount") return fail("ยังไม่มีบัญชีเกม กรุณาติดต่อแอดมิน");
-    return fail("ระบบเกมไม่รับรายการนี้ กรุณาติดต่อแอดมิน");
+    return fail("ถอนเครดิตออกจากเกมไม่สำเร็จ กรุณาติดต่อแอดมิน");
   } catch (error) {
     // Credit already taken out of the game for this request goes straight back in.
     if (site < amount) await intoGame(userId, ip);

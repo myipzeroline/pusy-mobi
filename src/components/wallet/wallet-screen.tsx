@@ -30,7 +30,7 @@ import { useI18n } from "@/i18n/client";
 import { cx, formatCountdown, formatMoney } from "@/lib/format";
 import { useTier } from "@/lib/levels";
 import { useSiteInfo } from "@/lib/site-info";
-import { refreshMember, setMember, totalBalance, useAppState, type Member } from "@/lib/store";
+import { refreshMember, sessionEnded, setMember, totalBalance, useAppState, type Member } from "@/lib/store";
 import { useClockSeconds } from "@/lib/time";
 import { useUI } from "@/lib/ui";
 import { WALLET_TABS, isWalletTab, onWalletTab, type WalletTab } from "@/lib/wallet-tabs";
@@ -57,12 +57,11 @@ import { BankLogo } from "@/components/bank-logo";
 const baht = (satang: number, decimals: 0 | 2 = 2) => formatMoney(satang / 100, decimals);
 
 /**
- * Run an action and take the member state it returns. A refusal pops up (the sign-in sheet speaks for
- * itself); success is a toast, or a popup when `notice` makes one (news the member must not miss).
+ * Run an action and take the member state it returns. A refusal pops up (signed out: why, with the way
+ * back in); success is a toast, or a popup when `notice` makes one (news the member must not miss).
  */
 function useRun() {
   const { t } = useI18n();
-  const { openAuth } = useUI();
   const [busy, setBusy] = useState<string | null>(null);
   async function run<T>(
     key: string,
@@ -75,9 +74,8 @@ function useRun() {
       const r = await action();
       if (!r.ok) {
         if (r.login) {
-          toast.error(t(r.message, r.vars));
-          setMember(null);
-          openAuth("login");
+          // Signed out elsewhere or expired: a popup says why, with the way back in.
+          void sessionEnded();
         } else {
           popup.error({ title: t("ทำรายการไม่สำเร็จ"), message: t(r.message, r.vars) });
           // The server may have moved on (a deposit expired, staff already reviewed it): show what it has now.
@@ -306,7 +304,7 @@ function BalanceCard({ member }: { member: Member }) {
       {member.gameCredits !== null ? (
         <p className="mt-1.5 text-sm text-mist">{t("ในแอป pussy888 เห็น {n} เครดิต", { n: formatMoney(member.gameCredits / 100) })}</p>
       ) : unknown ? (
-        <p className="mt-1.5 text-sm text-mist">{t("อ่านยอดจากระบบเกมไม่ได้ชั่วคราว ลองใหม่อีกครั้ง")}</p>
+        <p className="mt-1.5 text-sm text-mist">{t("โหลดยอดเงินในเกมไม่ได้ชั่วคราว ลองใหม่อีกครั้ง")}</p>
       ) : null}
       {member.siteBalance > 0 ? (
         <p className="mt-1 text-xs text-gold-300">{t("กำลังเติมเข้าเกม ฿{amount}", { amount: baht(member.siteBalance) })}</p>
@@ -1074,7 +1072,7 @@ function WithdrawCard({ member }: { member: Member }) {
             {t("ถอนเงิน")}
           </button>
           <ul className="flex flex-col gap-1 text-xs text-dust">
-            <li>{t("ออกจากเกมในแอป pussy888 ก่อนกดถอน ระบบดึงเครดิตออกจากเกมก่อนส่งคำขอ")}</li>
+            <li>{t("ออกจากเกมในแอป pussy888 ก่อนกดถอน ไม่อย่างนั้นจะถอนเครดิตออกจากเกมไม่ได้")}</li>
             {wallet ? <li>{t("ถอนได้ครั้งละ ฿{min} ถึง ฿{max} วันละ {n} ครั้ง", { min: baht(wallet.withdrawMin, 0), max: baht(wallet.withdrawMax, 0), n: wallet.withdrawPerDay })}</li> : null}
             <li>{t("เงินโอนเข้าบัญชีที่ผูกไว้เท่านั้น ต้องการเปลี่ยนบัญชีกรุณาติดต่อแอดมิน")}</li>
           </ul>
@@ -1356,7 +1354,7 @@ function PasswordCard() {
           void run("password", () => changePasswordAction({ current, next }), () => {
             setCurrent("");
             setNext("");
-          });
+          }, () => ({ tone: "success", mood: "happy", title: t("เปลี่ยนรหัสผ่านแล้ว"), message: t("ครั้งหน้าเข้าสู่ระบบด้วยรหัสผ่านใหม่") }));
         }}
       >
         <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} placeholder={t("รหัสผ่านปัจจุบัน")} className="field-input" aria-label={t("รหัสผ่านปัจจุบัน")} />

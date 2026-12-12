@@ -102,6 +102,21 @@ export async function memberIdFromToken(token: string | undefined, now = Date.no
   return row.id;
 }
 
+const SESSION_ENDS: readonly SessionEnd[] = ["revoked", "replaced", "idle"];
+
+/** Why a session token stopped working, when it was ended (signed in elsewhere, signed out by staff) rather than never valid. */
+export async function sessionEndReason(token: string): Promise<SessionEnd | null> {
+  if (!token || token.length > 100) return null;
+  try {
+    const row = await tolerateMissingTable(() => q1<{ reason: string }>("SELECT reason FROM session_ends WHERE token_hash = ?", sha256(token)), null);
+    return SESSION_ENDS.find((reason) => reason === row?.reason) ?? null;
+  } catch (error) {
+    // Telling why is a courtesy: it must never stop the page from learning who is signed in.
+    console.error("[auth] session end reason:", error);
+    return null;
+  }
+}
+
 export async function revokeSession(token: string) {
   await run("DELETE FROM sessions WHERE token_hash = ?", sha256(token));
 }

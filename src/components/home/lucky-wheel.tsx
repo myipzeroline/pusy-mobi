@@ -10,7 +10,7 @@ import { burst, originOf } from "@/lib/confetti";
 import { formatMoney } from "@/lib/format";
 import { useReducedMotion } from "@/lib/motion";
 import { useSiteInfo } from "@/lib/site-info";
-import { setMember, useAppState } from "@/lib/store";
+import { sessionEnded, setMember, useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
 import { spinAction } from "@/server/actions";
 import { DEFAULT_ACTIVITIES } from "@/server/rules/activities";
@@ -116,7 +116,8 @@ export function LuckyWheel() {
     }
     if (!r.ok) {
       setSpinning(false);
-      popup.error({ title: t("หมุนกงล้อไม่ได้"), message: t(r.message, r.vars) });
+      if (r.login) void sessionEnded();
+      else popup.error({ title: t("หมุนกงล้อไม่ได้"), message: t(r.message, r.vars) });
       return;
     }
     const won = { slot: r.data.slot, prize: r.data.prize, n: Date.now() };

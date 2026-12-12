@@ -64,7 +64,7 @@ function WalletCard({ member }: { member: Member }) {
           {member.gameCredits !== null ? (
             <p className="mt-1.5 text-xs text-dust">{t("ในแอป pussy888 เห็น {n} เครดิต", { n: formatMoney(member.gameCredits / 100) })}</p>
           ) : unknown ? (
-            <p className="mt-1.5 text-xs text-dust">{t("กำลังอ่านยอดจากระบบเกม")}</p>
+            <p className="mt-1.5 text-xs text-dust">{t("กำลังโหลดยอดเงินในเกม")}</p>
           ) : null}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">

@@ -100,10 +100,10 @@ function refusal(code: string): Fail {
   if (code.startsWith("CUSTOMER") || code === "INVALID_ACCOUNT_IDENTIFIER" || code === "BANK_NOT_SUPPORTED") {
     return fail("บัญชีธนาคารของคุณใช้ฝากผ่าน QR ไม่ได้ กรุณาโอนผ่านบัญชีธนาคาร หรือติดต่อแอดมิน");
   }
-  return fail("ระบบ QR ใช้งานไม่ได้ชั่วคราว ลองใหม่ภายหลัง หรือโอนผ่านบัญชีธนาคาร");
+  return fail("ฝากผ่าน QR ไม่ได้ชั่วคราว ลองใหม่อีกครั้ง หรือโอนผ่านบัญชีธนาคารแทน");
 }
 
-const SLOW = "ระบบชำระเงินตอบช้า กดชำระเงินอีกครั้ง";
+const SLOW = "หน้าชำระเงินตอบช้า กดชำระเงินอีกครั้ง";
 /** ZeroGatePay's amount rule, as its service notice puts it */
 const AMOUNT_RULE = "ยอดฝากผ่าน QR ต้องเป็น 50 บาท หรือหาร 100 ลงตัว เช่น 100, 500, 1,000";
 
@@ -170,7 +170,7 @@ async function resume(userId: number, d: OpenRow, payer: PayerAccount, returnUrl
     if (found.payin.state === "open") return attach(d.id, found.payin, now);
     // Already over (paid, expired, …): the back office settles it within a minute.
     await run("UPDATE deposits SET gateway_checked_at = NULL WHERE id = ?", d.id);
-    return fail("รายการนี้จบแล้ว ระบบกำลังอัปเดตยอด รอสักครู่");
+    return fail("รายการนี้ปิดแล้ว ยอดเงินจะอัปเดตในอีกสักครู่");
   }
   const again = await provider.createPayin(gw.creds, {
     ref: d.gateway_ref,
@@ -195,9 +195,9 @@ export async function createGatewayDeposit(
 ): Promise<Ok | Fail> {
   const locked = await withLock(`pm-gateway-deposit:${userId}`, async (): Promise<Ok | Fail> => {
     const user = await q1<Payer & { status: string }>("SELECT phone, status, bank_code, bank_account, bank_name FROM users WHERE id = ? AND role = 'member'", userId);
-    if (!user || user.status !== "active") return fail("บัญชีนี้ใช้งานไม่ได้");
+    if (!user || user.status !== "active") return fail("บัญชีของคุณใช้งานไม่ได้ในตอนนี้ กรุณาติดต่อแอดมิน");
     const { phone, bank_code, bank_account, bank_name } = user;
-    if (!bank_code || !bank_account || !bank_name) return fail("เพิ่มบัญชีธนาคารของคุณก่อน ระบบจะรับเงินที่โอนจากบัญชีนั้น");
+    if (!bank_code || !bank_account || !bank_name) return fail("เพิ่มบัญชีธนาคารของคุณก่อน ฝากได้จากบัญชีนั้นเท่านั้น");
     const payer: PayerAccount = { bank_code, bank_account, bank_name };
 
     let open = await openDeposit(userId);
@@ -278,7 +278,7 @@ export async function cancelGatewayDeposit(userId: number, depositId: number, no
       const r = await provider.cancelPayin(gw.creds, d.gateway_txn_id);
       if (!r.ok && r.final) {
         await run("UPDATE deposits SET gateway_checked_at = NULL WHERE id = ?", d.id);
-        return fail("รายการนี้ชำระแล้วหรือกำลังตรวจสอบ ยกเลิกไม่ได้ ระบบจะอัปเดตยอดให้เอง");
+        return fail("รายการนี้ชำระแล้วหรือกำลังตรวจสอบ จึงยกเลิกไม่ได้ ยอดเงินจะอัปเดตให้อัตโนมัติ");
       }
       if (!r.ok && Number(d.expires_at) > now) return fail("ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง");
     }

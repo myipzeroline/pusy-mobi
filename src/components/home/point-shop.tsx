@@ -8,7 +8,7 @@ import objGifts from "@/assets/art/obj-gifts.webp";
 import { useI18n } from "@/i18n/client";
 import { cx, formatMoney } from "@/lib/format";
 import { useSiteInfo } from "@/lib/site-info";
-import { setMember, useAppState } from "@/lib/store";
+import { sessionEnded, setMember, useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
 import { redeemAction } from "@/server/actions";
 import { Emoji } from "../emoji";
@@ -35,7 +35,8 @@ export function PointShop() {
     try {
       const r = await redeemAction(id);
       if (!r.ok) {
-        popup.error({ title: t("แลกแต้มไม่สำเร็จ"), message: t(r.message, r.vars) });
+        if (r.login) void sessionEnded();
+        else popup.error({ title: t("แลกแต้มไม่สำเร็จ"), message: t(r.message, r.vars) });
         return;
       }
       setMember(r.member);

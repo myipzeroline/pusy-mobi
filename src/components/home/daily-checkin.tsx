@@ -7,7 +7,7 @@ import objCalendar from "@/assets/art/obj-calendar.webp";
 import { useI18n } from "@/i18n/client";
 import { cx, formatMoney } from "@/lib/format";
 import { useSiteInfo } from "@/lib/site-info";
-import { setMember, useAppState } from "@/lib/store";
+import { sessionEnded, setMember, useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
 import { checkinAction } from "@/server/actions";
 import { DEFAULT_ACTIVITIES } from "@/server/rules/activities";
@@ -61,7 +61,8 @@ export function DailyCheckin() {
     try {
       const r = await checkinAction();
       if (!r.ok) {
-        popup.error({ title: t("ยังเช็คอินไม่ได้"), message: t(r.message, r.vars) });
+        if (r.login) void sessionEnded();
+        else popup.error({ title: t("ยังเช็คอินไม่ได้"), message: t(r.message, r.vars) });
         return;
       }
       setMember(r.member);
