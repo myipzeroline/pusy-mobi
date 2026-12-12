@@ -5,6 +5,7 @@ import { AppToaster } from "@/components/app-toaster";
 import { BottomNav } from "@/components/bottom-nav";
 import { GlobalSheets } from "@/components/global-sheets";
 import { InstallBar } from "@/components/install-bar";
+import { ReviewNotices } from "@/components/review-notices";
 import { Providers } from "@/components/providers";
 import { SiteFooter } from "@/components/site-footer";
 import { I18nProvider } from "@/i18n/client";
@@ -113,6 +114,7 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
               <BottomNav />
             </div>
             <GlobalSheets />
+            <ReviewNotices />
             <AppToaster />
           </Providers>
           </SiteInfoProvider>

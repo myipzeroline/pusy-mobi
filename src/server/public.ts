@@ -8,6 +8,9 @@ import { json, q } from "@/server/db";
 import { bahtPerCredit } from "@/server/pussy888";
 import { addDays, dayKey } from "@/server/rules/time";
 import { getSettings } from "@/server/settings";
+import { memberBanks } from "@/server/rules/banks";
+import { providerOf } from "@/server/payments/providers";
+import { gatewayLogoSrc } from "@/server/gateway-deposits";
 
 /**
  * What every visitor sees, cached for a minute: banners, promotions, the site's contact details and
@@ -106,13 +109,33 @@ export async function getPromotions(locale: Locale): Promise<Promotion[]> {
   }
 }
 
+/** Live payment gateways for the footer: the provider's name and logo only (never sandbox ones). */
+async function publicGateways(): Promise<{ label: string; logo: string | null }[]> {
+  const read = (logo: string) =>
+    q<{ provider: string; logo: string | null }>(`SELECT provider, ${logo} AS logo FROM payment_gateways WHERE active = 1 AND archived_at IS NULL AND mode = 'live' ORDER BY sort, id`);
+  try {
+    // The logo column comes with the back office's migration 18.
+    const rows = await read("logo").catch((error: { errno?: number }) => (error?.errno === 1054 ? read("NULL") : Promise.reject(error)));
+    const seen = new Set<string>();
+    return rows.flatMap((r) => {
+      const provider = providerOf(r.provider);
+      if (!provider || seen.has(provider.label)) return [];
+      seen.add(provider.label);
+      return [{ label: provider.label, logo: gatewayLogoSrc(provider, r.logo) }];
+    });
+  } catch (error) {
+    if ((error as { errno?: number }).errno !== 1146) console.error("[public] gateways:", error instanceof Error ? error.message : error);
+    return [];
+  }
+}
+
 /** Settings a screen needs, safe to send to every visitor. Money in satang. */
 export async function getSiteInfo(locale: Locale) {
   "use cache";
   cacheTag("settings");
   cacheLife("minutes");
   try {
-    const [s, brand] = await Promise.all([getSettings(), readBrand(locale)]);
+    const [s, brand, gateways] = await Promise.all([getSettings(), readBrand(locale), publicGateways()]);
     const a = s.activities;
     return {
       brand,
@@ -122,6 +145,10 @@ export async function getSiteInfo(locale: Locale) {
       androidUrl: s.site.gameAndroidUrl,
       iosUrl: s.site.gameIosUrl,
       registrationOpen: s.site.registrationOpen,
+      /** bank codes members may pick when linking their account, in the back office's order */
+      banks: memberBanks(s.banks),
+      /** live payment gateways (footer: how members can pay) */
+      gateways,
       bahtPerCredit: bahtPerCredit(),
       wallet: { depositMin: s.wallet.depositMin, depositMax: s.wallet.depositMax, withdrawMin: s.wallet.withdrawMin, withdrawMax: s.wallet.withdrawMax, withdrawPerDay: s.wallet.withdrawPerDay, slipRequired: s.wallet.slipRequired, depositWindowMin: s.wallet.depositWindowMin },
       rewards: s.rewards,

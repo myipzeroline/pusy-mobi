@@ -6,7 +6,7 @@ import { pullFromGame, pushToGame, type PullOutcome } from "@/server/game-wallet
 import { ensureGameAccount } from "@/server/game-accounts";
 import { syncMember } from "@/server/game-stats";
 import { matchesBlock, normalizeAccount, normalizeName, normalizePhone, type BlockKind, type Identity } from "@/server/rules/blocklist";
-import { BANKS } from "@/server/rules/banks";
+import { BANKS, memberBanks } from "@/server/rules/banks";
 import { dayKey, dayStartMs } from "@/server/rules/time";
 import { getSettings } from "@/server/settings";
 import { InsufficientFundsError, move } from "@/server/wallet";
@@ -55,6 +55,8 @@ export async function setBankAccount(userId: number, input: { bankCode: string; 
   const account = normalizeAccount(String(input.account ?? ""));
   const name = String(input.name ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
   if (!BANKS.some((b) => b.code === bankCode)) return fail("เลือกธนาคาร");
+  // Staff choose which banks members may link (back office: bank list).
+  if (!memberBanks((await getSettings()).banks).includes(bankCode)) return fail("ธนาคารนี้ยังไม่เปิดให้ผูกบัญชี กรุณาเลือกธนาคารอื่น");
   if (account.length < 10 || account.length > 15) return fail("เลขบัญชีต้องเป็นตัวเลข 10 ถึง 15 หลัก");
   if (name.length < 4 || !name.includes(" ")) return fail("กรอกชื่อและนามสกุลตามบัญชีธนาคาร");
   const me = await q1<{ phone: string | null; bank_account: string | null }>("SELECT phone, bank_account FROM users WHERE id = ?", userId);

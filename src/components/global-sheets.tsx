@@ -130,7 +130,7 @@ function AuthSheet() {
 }
 
 type Values = { phone: string; password: string; referral: string; adult: boolean };
-type FieldName = "phone" | "password" | "adult";
+type FieldName = "phone" | "password" | "adult" | "referral";
 
 const PHONE_PATTERN = /^0[689]\d{8}$/;
 
@@ -162,12 +162,19 @@ function AuthForm({
   const [submitted, setSubmitted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
+  // What the server said about one field (phone already registered, wrong password, unknown referral code), until it changes.
+  const [serverError, setServerError] = useState<{ field: FieldName; message: string; vars?: Record<string, string | number> } | null>(null);
   const ids = { phone: useId(), password: useId(), referral: useId(), adult: useId() };
 
   const errors = validate(mode, values);
   const errorFor = (field: FieldName) => {
+    if (serverError?.field === field) return t(serverError.message, serverError.vars);
     const message = touched[field] || submitted ? errors[field] : undefined;
     return message ? t(message) : undefined;
+  };
+  const edit = (field: FieldName, patch: Partial<Values>) => {
+    setValues((v) => ({ ...v, ...patch }));
+    if (serverError?.field === field) setServerError(null);
   };
   const register = mode === "register";
 
@@ -186,6 +193,11 @@ function AuthForm({
         : await loginAction({ phone: values.phone, password: values.password });
       if (!r.ok) {
         toast.error(t(r.message, r.vars));
+        const field = r.field;
+        if (field === "phone" || field === "password" || field === "adult" || field === "referral") {
+          setServerError({ field, message: r.message, vars: r.vars });
+          document.getElementById(ids[field])?.focus();
+        }
         return;
       }
       setMember(r.member);
@@ -217,7 +229,7 @@ function AuthForm({
               maxLength={10}
               placeholder="0812345678"
               value={values.phone}
-              onChange={(e) => setValues((v) => ({ ...v, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))}
+              onChange={(e) => edit("phone", { phone: e.target.value.replace(/\D/g, "").slice(0, 10) })}
               onBlur={() => setTouched((touchedNow) => ({ ...touchedNow, phone: true }))}
               aria-invalid={errorFor("phone") ? true : undefined}
               aria-describedby={errorFor("phone") ? `${ids.phone}-error` : undefined}
@@ -240,7 +252,7 @@ function AuthForm({
               type={showPassword ? "text" : "password"}
               autoComplete={register ? "new-password" : "current-password"}
               value={values.password}
-              onChange={(e) => setValues((v) => ({ ...v, password: e.target.value }))}
+              onChange={(e) => edit("password", { password: e.target.value })}
               onBlur={() => setTouched((touchedNow) => ({ ...touchedNow, password: true }))}
               aria-invalid={errorFor("password") ? true : undefined}
               aria-describedby={
@@ -263,7 +275,7 @@ function AuthForm({
 
         {register ? (
           <>
-            <Field id={ids.referral} label={t("รหัสผู้แนะนำ (ไม่บังคับ)")}>
+            <Field id={ids.referral} label={t("รหัสผู้แนะนำ (ไม่บังคับ)")} error={errorFor("referral")}>
               <div className="relative">
                 <Ticket className={FIELD_ICON} aria-hidden />
                 <input
@@ -274,7 +286,9 @@ function AuthForm({
                   maxLength={12}
                   placeholder={t("เช่น AB12CD")}
                   value={values.referral}
-                  onChange={(e) => setValues((v) => ({ ...v, referral: e.target.value.toUpperCase() }))}
+                  onChange={(e) => edit("referral", { referral: e.target.value.toUpperCase() })}
+                  aria-invalid={errorFor("referral") ? true : undefined}
+                  aria-describedby={errorFor("referral") ? `${ids.referral}-error` : undefined}
                   className="field-input field-game pl-12 uppercase"
                 />
               </div>
@@ -288,7 +302,7 @@ function AuthForm({
                     id={ids.adult}
                     type="checkbox"
                     checked={values.adult}
-                    onChange={(e) => setValues((v) => ({ ...v, adult: e.target.checked }))}
+                    onChange={(e) => edit("adult", { adult: e.target.checked })}
                     onBlur={() => setTouched((touchedNow) => ({ ...touchedNow, adult: true }))}
                     aria-invalid={errorFor("adult") ? true : undefined}
                     aria-describedby={errorFor("adult") ? `${ids.adult}-error` : undefined}

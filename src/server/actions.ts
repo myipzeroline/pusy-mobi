@@ -25,9 +25,15 @@ import { SITE } from "@/lib/site";
 
 export type Result<T = undefined> =
   | ({ ok: true; message?: string; vars?: Record<string, string | number>; member?: MemberState | null } & ([T] extends [undefined] ? { data?: undefined } : { data: T }))
-  | { ok: false; message: string; vars?: Record<string, string | number>; login?: boolean };
+  | { ok: false; message: string; vars?: Record<string, string | number>; login?: boolean; field?: string };
 
-const no = (message: string, vars?: Record<string, string | number>): { ok: false; message: string; vars?: Record<string, string | number> } => ({ ok: false, message, vars });
+/** A refusal; `field` names the form field it is about, so the screen can show it there too. */
+const no = (message: string, vars?: Record<string, string | number>, field?: string): { ok: false; message: string; vars?: Record<string, string | number>; field?: string } => ({
+  ok: false,
+  message,
+  vars,
+  field,
+});
 const signInFirst = { ok: false as const, message: "กรุณาเข้าสู่ระบบก่อน", login: true };
 
 const PHONE = /^0[689]\d{8}$/;
@@ -56,17 +62,26 @@ async function signIn(userId: number, ip: string | null, userAgent: string | nul
 export async function registerAction(input: { phone: string; password: string; referral?: string; adult: boolean }): Promise<Result> {
   const phone = String(input?.phone ?? "").replace(/\D/g, "");
   const password = String(input?.password ?? "");
-  if (!PHONE.test(phone)) return no("เบอร์มือถือต้องมี 10 หลัก ขึ้นต้นด้วย 06, 08 หรือ 09");
-  if (password.length < 8 || password.length > 64) return no("รหัสผ่านต้องมี 8 ถึง 64 ตัวอักษร");
-  if (!input?.adult) return no("ยืนยันว่าคุณอายุ 18 ปีขึ้นไปก่อนสมัคร");
+  if (!PHONE.test(phone)) return no("เบอร์มือถือต้องมี 10 หลัก ขึ้นต้นด้วย 06, 08 หรือ 09", undefined, "phone");
+  if (password.length < 8 || password.length > 64) return no("รหัสผ่านต้องมี 8 ถึง 64 ตัวอักษร", undefined, "password");
+  if (!input?.adult) return no("ยืนยันว่าคุณอายุ 18 ปีขึ้นไปก่อนสมัคร", undefined, "adult");
   const { site } = await getSettings();
   if (!site.registrationOpen) return no("ปิดรับสมัครสมาชิกชั่วคราว กรุณาติดต่อแอดมิน");
   const client = await clientInfo();
   const limit = await limitShared(`register:${client.ip ?? "unknown"}`, 5, 60 * 60_000);
   if (!limit.ok) return no("สมัครบ่อยเกินไป ลองใหม่ในอีก {n} นาที", { n: minutes(limit.retryAfterMs) });
-  const referral = String(input?.referral ?? "").trim() || (await cookies()).get(REF_COOKIE)?.value || null;
+  const typed = String(input?.referral ?? "").trim().toUpperCase().slice(0, 12);
+  // A code the member typed must exist (one from a referral link that no longer does is simply dropped).
+  if (typed && !(await q1("SELECT 1 FROM users WHERE ref_code = ? AND role = 'member' AND status = 'active'", typed))) {
+    return no("ไม่พบรหัสผู้แนะนำนี้ ตรวจสอบอีกครั้ง หรือเว้นว่างไว้", undefined, "referral");
+  }
+  const referral = typed || (await cookies()).get(REF_COOKIE)?.value || null;
   const r = await registerMember({ phone, password, refCode: referral });
-  if (!r.ok) return no(r.error === "phoneTaken" ? "เบอร์นี้สมัครแล้ว กรุณาเข้าสู่ระบบ" : "ไม่สามารถสมัครด้วยเบอร์นี้ได้ กรุณาติดต่อแอดมิน");
+  if (!r.ok) {
+    return r.error === "phoneTaken"
+      ? no("เบอร์นี้สมัครแล้ว กรุณาเข้าสู่ระบบ", undefined, "phone")
+      : no("ไม่สามารถสมัครด้วยเบอร์นี้ได้ กรุณาติดต่อแอดมิน");
+  }
   await authLog("register", r.userId, phone, client);
   await signIn(r.userId, client.ip, client.userAgent);
   (await cookies()).delete(REF_COOKIE);
@@ -76,13 +91,15 @@ export async function registerAction(input: { phone: string; password: string; r
 export async function loginAction(input: { phone: string; password: string }): Promise<Result> {
   const phone = String(input?.phone ?? "").replace(/\D/g, "");
   const password = String(input?.password ?? "");
-  if (!PHONE.test(phone) || !password) return no("เบอร์มือถือหรือรหัสผ่านไม่ถูกต้อง");
+  if (!PHONE.test(phone)) return no("เบอร์มือถือต้องมี 10 หลัก ขึ้นต้นด้วย 06, 08 หรือ 09", undefined, "phone");
+  if (!password) return no("กรอกรหัสผ่าน", undefined, "password");
   const client = await clientInfo();
   const r = await checkLogin(phone, password, client);
   if (!r.ok) {
     if (r.error === "locked") return no("ใส่รหัสผิดหลายครั้ง ลองใหม่ในอีก {n} นาที", { n: r.minutes });
     if (r.error === "suspended") return no("บัญชีนี้ถูกระงับ กรุณาติดต่อแอดมิน");
-    return no("เบอร์มือถือหรือรหัสผ่านไม่ถูกต้อง");
+    if (r.left === 0) return no("ใส่รหัสผิดหลายครั้ง ลองใหม่ในอีก {n} นาที", { n: 15 }, "password");
+    return no("เบอร์มือถือหรือรหัสผ่านไม่ถูกต้อง เหลือโอกาสอีก {n} ครั้ง", { n: r.left }, "password");
   }
   await authLog("login", r.userId, phone, client);
   await signIn(r.userId, client.ip, client.userAgent);

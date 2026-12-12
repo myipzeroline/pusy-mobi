@@ -1,26 +1,68 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Headset, Landmark, LockKeyhole, Zap, type LucideIcon } from "lucide-react";
 import Image from "next/image";
-import { useId } from "react";
+import Link from "next/link";
+import { useId, type ReactNode } from "react";
 import sceneSkyline from "@/assets/art/scene-skyline.webp";
+import { BankLogo } from "@/components/bank-logo";
 import { cx } from "@/lib/format";
 import { useI18n } from "@/i18n/client";
 import { setUserReducedMotion, useUserReducedMotion } from "@/lib/motion";
 import { SITE } from "@/lib/site";
 import { useSiteInfo } from "@/lib/site-info";
+import { useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
+import { showWalletTab, type WalletTab } from "@/lib/wallet-tabs";
+import { BANKS, BANK_NAMES } from "@/server/rules/banks";
 import { LanguageRow } from "./language-switcher";
 import { BrandMark } from "./brand-mark";
 
+function Heading({ id, children }: { id?: string; children: ReactNode }) {
+  return (
+    <h2 id={id} className="font-display text-base font-semibold text-cream">
+      {children}
+    </h2>
+  );
+}
+
+/** One thing the site really does to keep members safe (no badges it cannot back). */
+function Assurance({ Icon, title, detail }: { Icon: LucideIcon; title: string; detail: string }) {
+  return (
+    <li className="flex items-center gap-2.5 rounded-2xl border border-velvet-700 bg-velvet-950/60 p-2.5">
+      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-velvet-800 text-gold-400">
+        <Icon className="size-[1.125rem]" aria-hidden />
+      </span>
+      <span className="min-w-0 leading-tight">
+        <span className="block text-[0.8125rem] font-semibold text-balance text-cream">{title}</span>
+        <span className="mt-0.5 block text-xs text-balance text-dust">{detail}</span>
+      </span>
+    </li>
+  );
+}
+
+const linkClass = "inline-flex min-h-9 items-center text-mist transition-colors hover:text-cream";
+
 export function SiteFooter() {
-  const { openContact } = useUI();
+  const { openContact, openAuth } = useUI();
+  const { member } = useAppState();
   const reduced = useUserReducedMotion();
   const motionLabelId = useId();
-  const { t } = useI18n();
+  const payId = useId();
+  const safeId = useId();
+  const { t, href } = useI18n();
   const site = useSiteInfo();
   const lineId = site?.lineId || SITE.lineId;
   const brandName = site?.brand.name ?? SITE.name;
+  const banks = site?.banks ?? BANKS.map((b) => b.code);
+  const gateways = site?.gateways ?? [];
+
+  // A wallet tab from the footer: on the wallet page itself the hash alone would not switch it.
+  const walletLink = (tab: WalletTab, label: string) => (
+    <Link href={href(`/wallet#${tab}`)} onClick={() => showWalletTab(tab)} className={linkClass}>
+      {label}
+    </Link>
+  );
 
   return (
     <footer className="mt-12 bg-[linear-gradient(180deg,var(--color-velvet-950),var(--color-velvet-900)_5.5rem)] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] text-sm text-mist">
@@ -35,6 +77,46 @@ export function SiteFooter() {
         {site?.brand.tagline ?? t("เว็บเกม pussy888 สมัครด้วยเบอร์มือถือ ฝาก-ถอนอัตโนมัติ มีแอดมินดูแลตลอด 24 ชั่วโมง")}
       </p>
 
+      {/* How members pay: the gateway members deposit through, and every bank they can link */}
+      <section aria-labelledby={payId} className="mt-7">
+        <Heading id={payId}>{t("วิธีการชำระเงิน")}</Heading>
+        {gateways.length > 0 ? (
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {gateways.map((g) => (
+              <li key={g.label} className="flex items-center gap-2.5 rounded-2xl border border-gold-700/60 bg-velvet-950/60 py-2 pr-3.5 pl-2">
+                {g.logo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={g.logo} alt="" width={32} height={32} loading="lazy" decoding="async" className="size-8 shrink-0 object-contain" />
+                ) : null}
+                <span className="leading-tight">
+                  <span className="block text-[0.8125rem] font-semibold text-cream">{g.label}</span>
+                  <span className="block text-xs text-dust">{t("ฝาก QR เข้าอัตโนมัติ")}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <ul aria-label={t("ธนาคารที่รองรับ")} className="mt-3 grid grid-cols-7 gap-x-1.5 gap-y-2">
+          {banks.map((code) => (
+            <li key={code} className="grid place-items-center" title={t(BANK_NAMES[code] ?? code)}>
+              <BankLogo code={code} size={38} className="drop-shadow-[0_2px_4px_oklch(0.05_0.02_18/0.5)]" />
+              <span className="sr-only">{t(BANK_NAMES[code] ?? code)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* What the site really does to keep money and data safe */}
+      <section aria-labelledby={safeId} className="mt-7">
+        <Heading id={safeId}>{t("ความปลอดภัย")}</Heading>
+        <ul className="mt-3 grid grid-cols-2 gap-2">
+          <Assurance Icon={LockKeyhole} title={t("SSL ปลอดภัย")} detail={t("เชื่อมต่อแบบเข้ารหัส HTTPS")} />
+          {gateways.length > 0 ? <Assurance Icon={Zap} title={t("ฝาก QR อัตโนมัติ")} detail={t("เครดิตเข้าเกมทันที 24 ชม.")} /> : null}
+          <Assurance Icon={Landmark} title={t("ถอนเข้าบัญชีของคุณ")} detail={t("โอนเข้าบัญชีที่ผูกไว้เท่านั้น")} />
+          <Assurance Icon={Headset} title={t("แอดมินดูแล 24 ชม.")} detail={`LINE ${lineId}`} />
+        </ul>
+      </section>
+
       <div className="mt-5 flex items-start gap-3 rounded-2xl border border-velvet-700 p-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-full border-2 border-coral text-sm font-bold text-coral">
           18+
@@ -46,7 +128,65 @@ export function SiteFooter() {
         </p>
       </div>
 
-      <div className="mt-4 divide-y divide-velvet-800">
+      {/* Where everything is, in three short columns */}
+      <nav aria-label={t("ลิงก์ในเว็บ")} className="mt-7 grid grid-cols-3 gap-3 border-t border-velvet-800 pt-5">
+        <div>
+          <Heading>{t("ฝาก-ถอน")}</Heading>
+          <ul className="mt-1.5">
+            <li>{walletLink("deposit", t("ฝากเงิน"))}</li>
+            <li>{walletLink("withdraw", t("ถอนเงิน"))}</li>
+            <li>{walletLink("history", t("ประวัติ"))}</li>
+          </ul>
+        </div>
+        <div>
+          <Heading>{t("กิจกรรม")}</Heading>
+          <ul className="mt-1.5">
+            <li>
+              <Link href={href("/promotions")} className={linkClass}>
+                {t("โปรโมชั่น")}
+              </Link>
+            </li>
+            <li>
+              <Link href={href("/#wheel")} className={linkClass}>
+                {t("วงล้อนำโชค")}
+              </Link>
+            </li>
+            <li>
+              <Link href={href("/#referral")} className={linkClass}>
+                {t("ชวนเพื่อน")}
+              </Link>
+            </li>
+          </ul>
+        </div>
+        <div>
+          <Heading>{t("บัญชี")}</Heading>
+          <ul className="mt-1.5">
+            {member ? (
+              <li>{walletLink("account", t("บัญชีของฉัน"))}</li>
+            ) : (
+              <>
+                <li>
+                  <button type="button" onClick={() => openAuth("register")} className={linkClass}>
+                    {t("สมัครสมาชิก")}
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => openAuth("login")} className={linkClass}>
+                    {t("เข้าสู่ระบบ")}
+                  </button>
+                </li>
+              </>
+            )}
+            <li>
+              <button type="button" onClick={openContact} className={linkClass}>
+                {t("ติดต่อแอดมิน")}
+              </button>
+            </li>
+          </ul>
+        </div>
+      </nav>
+
+      <div className="mt-4 divide-y divide-velvet-800 border-t border-velvet-800">
         <LanguageRow />
 
         <button
@@ -84,7 +224,9 @@ export function SiteFooter() {
         </label>
       </div>
 
-      <p className="mt-6 text-xs text-dust">© 2026 {brandName}</p>
+      <p className="mt-6 text-xs text-dust">
+        © 2026 {brandName} · {t("สงวนลิขสิทธิ์")}
+      </p>
     </footer>
   );
 }

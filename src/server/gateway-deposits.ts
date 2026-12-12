@@ -4,6 +4,7 @@ import { q1, run, tolerateMissingColumn, tolerateMissingTable, tx, withLock } fr
 import { fail, promotionProblem, type Fail } from "@/server/finance";
 import { gatewayById, gatewaysForMember, type Gateway } from "@/server/payments/gateways";
 import { providerOf, type CreateOutcome, type Payin, type Provider } from "@/server/payments/providers";
+import { imageSrc } from "@/lib/media-ref";
 
 /**
  * Deposits through a payment gateway (QR). The member pays on the gateway's own page from their own
@@ -49,13 +50,34 @@ async function gatewayFor(phone: string | null): Promise<{ gw: Gateway; provider
   return gw?.creds && provider ? { gw, provider } : null;
 }
 
-/** How this member can deposit: through a gateway (with its limits, in satang) and/or by bank transfer. */
-export async function depositOptions(phone: string | null): Promise<{ gateway: { min: number; max: number } | null; bank: boolean }> {
+/** A gateway's logo for the screen: the one staff uploaded, else the provider's own (public/gateways). */
+export function gatewayLogoSrc(provider: Provider | null, logo: string | null): string | null {
+  return imageSrc(logo, 96) ?? (provider ? `/gateways/${provider.logo}` : null);
+}
+
+/** The logo of the gateway a deposit was made through (it may not be the one offered now). */
+export async function gatewayLogoOf(gatewayId: number): Promise<string | null> {
+  const gw = await tolerateMissingTable(() => gatewayById(gatewayId), null);
+  return gw ? gatewayLogoSrc(providerOf(gw.provider), gw.logo) : null;
+}
+
+export type DepositOptions = {
+  /** limits in satang; logo: what the QR choice shows */
+  gateway: { min: number; max: number; logo: string | null } | null;
+  /** the bank of the site's account members transfer to (its logo marks the bank-transfer choice) */
+  bank: { code: string } | null;
+};
+
+/** How this member can deposit: through a gateway and/or by bank transfer. */
+export async function depositOptions(phone: string | null): Promise<DepositOptions> {
   const [found, bank] = await Promise.all([
     gatewayFor(phone),
-    q1("SELECT 1 AS x FROM bank_accounts WHERE kind = 'deposit' AND active = 1 AND archived_at IS NULL LIMIT 1"),
+    q1<{ bank_code: string }>("SELECT bank_code FROM bank_accounts WHERE kind = 'deposit' AND active = 1 AND archived_at IS NULL ORDER BY sort, id LIMIT 1"),
   ]);
-  return { gateway: found ? limitsOf(found.gw, found.provider) : null, bank: !!bank };
+  return {
+    gateway: found ? { ...limitsOf(found.gw, found.provider), logo: gatewayLogoSrc(found.provider, found.gw.logo) } : null,
+    bank: bank ? { code: bank.bank_code } : null,
+  };
 }
 
 /** A reference no other payin has used: "PM" + time + random, unique in the deposits table too. */

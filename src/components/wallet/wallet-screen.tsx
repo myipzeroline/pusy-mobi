@@ -50,7 +50,8 @@ import {
 } from "@/server/actions";
 import type { HistoryRow } from "@/server/member";
 import type { Promotion } from "@/server/public";
-import { BANKS, BANK_NAMES } from "@/server/rules/banks";
+import { BANKS, BANK_NAMES, BANK_SHORT } from "@/server/rules/banks";
+import { BankLogo } from "@/components/bank-logo";
 
 const baht = (satang: number, decimals: 0 | 2 = 2) => formatMoney(satang / 100, decimals);
 
@@ -214,6 +215,7 @@ export function WalletScreen({ promotions }: { promotions: Promotion[] }) {
   // A dot on a tab that is waiting on the member, spelled out for screen readers.
   const waiting: Partial<Record<WalletTab, string>> = {};
   if (member.pendingDeposit) waiting.deposit = t("มีรายการฝากค้างอยู่");
+  if (member.withdrawalsPending > 0) waiting.withdraw = t("มีรายการถอนรอโอน");
   if (member.cashback >= 100 || member.affiliate >= 100) waiting.rewards = t("มีรางวัลให้รับ");
 
   const panel = (id: WalletTab, content: ReactNode) => (
@@ -347,12 +349,26 @@ function DepositCard({ member, promotions }: { member: Member; promotions: Promo
   return (
     <Panel>
       <div className="flex flex-col gap-4">
-        {options.gateway && options.bank ? <MethodPicker value={method} onChange={setPicked} /> : null}
+        {options.gateway && options.bank ? <MethodPicker value={method} onChange={setPicked} qrLogo={options.gateway.logo} bankCode={options.bank.code} /> : null}
         {method === "gateway" && options.gateway ? (
           <QrDepositForm member={member} limits={options.gateway} amount={amount} setAmount={setAmount} promotionId={promotionId} promoPicker={promoPicker} busy={busy} run={run} />
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-3">
-            <AmountField amount={amount} setAmount={setAmount} quick={QUICK} placeholder={wallet ? t("ขั้นต่ำ {min} บาท", { min: baht(wallet.depositMin, 0) }) : "100"} />
+            <AmountField
+              amount={amount}
+              setAmount={setAmount}
+              quick={QUICK}
+              placeholder={wallet ? t("ขั้นต่ำ {min} บาท", { min: baht(wallet.depositMin, 0) }) : "100"}
+              error={
+                wallet && amount !== ""
+                  ? Number(amount) * 100 < wallet.depositMin
+                    ? t("ฝากขั้นต่ำ {amount} บาท", { amount: baht(wallet.depositMin, 0) })
+                    : Number(amount) * 100 > wallet.depositMax
+                      ? t("ฝากได้สูงสุด {amount} บาทต่อครั้ง", { amount: baht(wallet.depositMax, 0) })
+                      : null
+                  : null
+              }
+            />
             {promoPicker}
             <button type="submit" disabled={busy !== null} className="btn btn-lg btn-gold w-full">
               {busy === "create" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <ArrowDownToLine className="size-5" aria-hidden />}
@@ -373,10 +389,19 @@ const METHODS: { id: Method; Icon: LucideIcon; label: string; hint: string }[] =
   { id: "bank", Icon: Landmark, label: "โอนผ่านธนาคาร", hint: "แนบสลิป รอตรวจ" },
 ];
 
-/** Two ways to deposit, as real radio buttons (arrow keys move between them) drawn like the wallet's tabs. */
-function MethodPicker({ value, onChange }: { value: Method; onChange: (method: Method) => void }) {
+/** Two ways to deposit, as real radio buttons (arrow keys move between them) drawn like the wallet's tabs, each with its logo. */
+function MethodPicker({ value, onChange, qrLogo, bankCode }: { value: Method; onChange: (method: Method) => void; qrLogo: string | null; bankCode: string }) {
   const { t } = useI18n();
   const name = useId();
+  const mark = (id: Method, Icon: LucideIcon) =>
+    id === "gateway" && qrLogo ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={qrLogo} alt="" width={24} height={24} className="size-6 shrink-0 object-contain" />
+    ) : id === "bank" ? (
+      <BankLogo code={bankCode} size={24} />
+    ) : (
+      <Icon className="size-5 shrink-0" aria-hidden />
+    );
   return (
     <fieldset>
       <legend className="sr-only">{t("วิธีฝากเงิน")}</legend>
@@ -385,7 +410,7 @@ function MethodPicker({ value, onChange }: { value: Method; onChange: (method: M
           <label key={id} className="game-tab relative flex min-h-16 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-2 text-center">
             <input type="radio" name={name} value={id} checked={value === id} onChange={() => onChange(id)} className="sr-only" />
             <span className="flex items-center gap-1.5 text-[0.9375rem] leading-tight font-semibold">
-              <Icon className="size-5 shrink-0" aria-hidden />
+              {mark(id, Icon)}
               {t(label)}
             </span>
             <span className="text-xs leading-tight opacity-85">{t(hint)}</span>
@@ -396,13 +421,40 @@ function MethodPicker({ value, onChange }: { value: Method; onChange: (method: M
   );
 }
 
-function AmountField({ amount, setAmount, quick, placeholder }: { amount: string; setAmount: (v: string) => void; quick: number[]; placeholder: string }) {
+function AmountField({
+  amount,
+  setAmount,
+  quick,
+  placeholder,
+  error,
+}: {
+  amount: string;
+  setAmount: (v: string) => void;
+  quick: number[];
+  placeholder: string;
+  /** shown under the field while the amount breaks a rule */
+  error?: string | null;
+}) {
   const { t } = useI18n();
+  const errorId = useId();
   return (
     <>
       <label className="block">
         <span className="mb-1.5 block text-[0.9375rem] font-medium text-cream">{t("จำนวนเงิน (บาท)")}</span>
-        <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, "").slice(0, 7))} placeholder={placeholder} className="field-input text-lg tabular-nums" />
+        <input
+          inputMode="numeric"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value.replace(/\D/g, "").slice(0, 7))}
+          placeholder={placeholder}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className="field-input text-lg tabular-nums"
+        />
+        {error ? (
+          <span id={errorId} className="mt-1.5 block text-sm text-coral">
+            {error}
+          </span>
+        ) : null}
       </label>
       {quick.length > 0 ? (
         <div className="grid grid-cols-4 gap-2">
@@ -551,7 +603,7 @@ function QrDepositForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
       <div className="flex items-center gap-3 rounded-2xl bg-velvet-950 p-3 text-sm">
-        <Landmark className="size-5 shrink-0 text-gold-400" aria-hidden />
+        <BankLogo code={member.bank.code} size={36} />
         <div className="min-w-0">
           <p className="text-xs text-mist">{t("โอนจากบัญชีนี้เท่านั้น")}</p>
           <p className="truncate font-semibold text-cream">
@@ -564,6 +616,13 @@ function QrDepositForm({
         setAmount={setAmount}
         quick={QR_QUICK.filter((q) => q >= min && q <= max)}
         placeholder={t("ขั้นต่ำ {min} บาท", { min: baht(limits.min, 0) })}
+        error={
+          amount !== "" && value < min
+            ? t("ฝากขั้นต่ำ {amount} บาท", { amount: baht(limits.min, 0) })
+            : amount !== "" && value > max
+              ? t("ฝากได้สูงสุด {amount} บาทต่อครั้ง", { amount: baht(limits.max, 0) })
+              : null
+        }
       />
       {offStep ? <p className="-mt-1 text-sm text-coral">{t(QR_AMOUNT_RULE)}</p> : null}
       {promoPicker}
@@ -668,7 +727,12 @@ function PendingQr({ deposit, busy, run }: { deposit: NonNullable<Member["pendin
           <p className="text-sm text-mist">{t("ยอดฝากผ่าน QR")}</p>
           <p className="font-display text-[1.75rem] leading-tight font-bold text-gold-300 tabular-nums">฿{baht(deposit.amount, 0)}</p>
         </div>
-        <QrCode className="size-10 shrink-0 text-gold-400" aria-hidden />
+        {deposit.logo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={deposit.logo} alt="" width={44} height={44} className="size-11 shrink-0 object-contain" />
+        ) : (
+          <QrCode className="size-10 shrink-0 text-gold-400" aria-hidden />
+        )}
       </div>
       {left !== null ? <p className={cx("text-sm", left < 120 ? "text-coral" : "text-mist")}>{t("ชำระภายใน {time}", { time: formatCountdown(left) })}</p> : null}
       <button type="button" disabled={busy !== null} onClick={pay} className="btn btn-lg btn-ruby gloss w-full">
@@ -757,9 +821,12 @@ function PendingDeposit({
       </div>
       {bank ? (
         <dl className="flex flex-col gap-1 rounded-2xl border border-velvet-700 p-3 text-sm">
-          <div className="flex justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <dt className="text-mist">{t("ธนาคาร")}</dt>
-            <dd className="text-right font-semibold text-cream">{t(BANK_NAMES[bank.bank] ?? bank.bank)}</dd>
+            <dd className="flex items-center justify-end gap-2 text-right font-semibold text-cream">
+              <BankLogo code={bank.bank} size={28} />
+              {t(BANK_NAMES[bank.bank] ?? bank.bank)}
+            </dd>
           </div>
           <div className="flex items-center justify-between gap-2">
             <dt className="text-mist">{t("เลขบัญชี")}</dt>
@@ -831,17 +898,36 @@ function PendingDeposit({
 /* ---------------------------------------------------------------- withdraw */
 
 function WithdrawCard({ member }: { member: Member }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const withdrawErrorId = useId();
+  const shortDate = new Intl.DateTimeFormat(locale === "th" ? "th-TH" : locale, { day: "numeric", month: "short" });
   const site = useSiteInfo();
   const { busy, run } = useRun();
   const [amount, setAmount] = useState("");
   const wallet = site?.wallet;
+  const value = Number(amount);
+  // What the member holds right now (the game's part unknown: no check, the server has the last word).
+  const available = member.gameBalance === null && member.game !== null ? null : totalBalance(member);
+  const timesLeft = wallet ? Math.max(0, wallet.withdrawPerDay - member.withdrawalsToday) : 1;
+  const amountError =
+    amount === "" || !wallet
+      ? null
+      : value * 100 < wallet.withdrawMin
+        ? t("ถอนขั้นต่ำ {amount} บาท", { amount: baht(wallet.withdrawMin, 0) })
+        : value * 100 > wallet.withdrawMax
+          ? t("ถอนได้สูงสุด {amount} บาทต่อครั้ง", { amount: baht(wallet.withdrawMax, 0) })
+          : available !== null && value * 100 > available
+            ? t("ยอดเงินไม่พอ (มี ฿{amount})", { amount: baht(available) })
+            : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const value = Number(amount);
     if (!Number.isInteger(value) || value <= 0) {
       toast.error(t("กรอกจำนวนเงินเป็นบาทเต็ม"));
+      return;
+    }
+    if (amountError) {
+      toast.error(amountError);
       return;
     }
     void run("withdraw", () => withdrawAction({ amount: value }), () => setAmount(""));
@@ -849,16 +935,40 @@ function WithdrawCard({ member }: { member: Member }) {
 
   return (
     <Panel>
-      {member.turnoverRequired > 0 ? (
-        // Why a withdrawal may be refused, where the member is about to ask for one
-        <p className="mb-3 rounded-2xl border border-gold-700 bg-velvet-950 px-3 py-2.5 text-sm leading-relaxed text-mist">
-          {t("ต้องทำยอดเล่นอีก ฿{amount} จากโบนัสก่อนถอนเงิน (อัปเดตจากรายงานเกมทุก 10 นาที)", { amount: baht(member.turnoverRequired) })}
+      {member.withdrawalsPending > 0 ? (
+        <p role="status" className="mb-3 flex items-center gap-2 rounded-2xl bg-velvet-950 px-3 py-2.5 text-sm text-mist">
+          <LoaderCircle className="size-4 shrink-0 animate-spin text-gold-400" aria-hidden />
+          {t("รายการถอน {n} รายการกำลังดำเนินการ แจ้งให้ทราบทันทีเมื่อโอนแล้ว", { n: member.withdrawalsPending })}
         </p>
+      ) : null}
+      {member.turnoverRequired > 0 ? (
+        // Why a withdrawal may be refused, where the member is about to ask for one, and which bonuses it comes from
+        <div className="mb-3 rounded-2xl border border-gold-700 bg-velvet-950 px-3 py-2.5 text-sm leading-relaxed text-mist">
+          <p>{t("ต้องทำยอดเล่นอีก ฿{amount} จากโบนัสก่อนถอนเงิน (อัปเดตจากรายงานเกมทุก 10 นาที)", { amount: baht(member.turnoverRequired) })}</p>
+          {member.turnoverFrom.length > 0 ? (
+            <>
+              <p className="mt-1.5 text-xs text-dust">{t("เงื่อนไขมาจากโบนัสที่รับล่าสุด")}</p>
+              <ul className="mt-1 flex flex-col gap-0.5 text-xs">
+                {member.turnoverFrom.map((b) => (
+                  <li key={`${b.kind}-${b.at}`} className="flex justify-between gap-2">
+                    <span className="min-w-0 truncate">
+                      {t(KIND_LABEL[b.kind] ?? b.kind)}
+                      {b.note ? ` · ${t(b.note)}` : ""}
+                    </span>
+                    <span className="shrink-0 tabular-nums">
+                      ฿{baht(b.amount, 0)} · {shortDate.format(new Date(b.at))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
       ) : null}
       {member.bank ? (
         <form onSubmit={submit} className="flex flex-col gap-3">
           <div className="flex items-center gap-3 rounded-2xl bg-velvet-950 p-3 text-sm">
-            <Landmark className="size-5 shrink-0 text-gold-400" aria-hidden />
+            <BankLogo code={member.bank.code} size={36} />
             <div className="min-w-0">
               <p className="font-semibold text-cream">{t(BANK_NAMES[member.bank.code] ?? member.bank.code)}</p>
               <p className="text-mist tabular-nums">
@@ -873,10 +983,22 @@ function WithdrawCard({ member }: { member: Member }) {
               value={amount}
               onChange={(e) => setAmount(e.target.value.replace(/\D/g, "").slice(0, 7))}
               placeholder={wallet ? t("ขั้นต่ำ {min} บาท", { min: baht(wallet.withdrawMin, 0) }) : "100"}
+              aria-invalid={amountError ? true : undefined}
+              aria-describedby={amountError ? withdrawErrorId : undefined}
               className="field-input text-lg tabular-nums"
             />
+            {amountError ? (
+              <span id={withdrawErrorId} className="mt-1.5 block text-sm text-coral">
+                {amountError}
+              </span>
+            ) : null}
           </label>
-          <button type="submit" disabled={busy !== null} className="btn btn-lg btn-outline w-full">
+          {wallet ? (
+            <p className={cx("-mt-1 text-sm", timesLeft > 0 ? "text-mist" : "text-coral")}>
+              {timesLeft > 0 ? t("วันนี้ถอนได้อีก {n} ครั้ง", { n: timesLeft }) : t("ถอนได้วันละ {n} ครั้ง", { n: wallet.withdrawPerDay })}
+            </p>
+          ) : null}
+          <button type="submit" disabled={busy !== null || !!amountError || timesLeft <= 0} className="btn btn-lg btn-outline w-full">
             {busy === "withdraw" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <ArrowUpFromLine className="size-5" aria-hidden />}
             {t("ถอนเงิน")}
           </button>
@@ -893,39 +1015,104 @@ function WithdrawCard({ member }: { member: Member }) {
   );
 }
 
+/** The banks staff switched on, as logo tiles (real radio buttons: arrow keys move between them). */
+function BankPicker({ value, onChange, error }: { value: string; onChange: (code: string) => void; error?: string | null }) {
+  const { t } = useI18n();
+  const site = useSiteInfo();
+  const name = useId();
+  const codes = site?.banks ?? BANKS.map((b) => b.code);
+  return (
+    <fieldset>
+      <legend className="mb-1.5 block text-[0.9375rem] font-medium text-cream">{t("ธนาคาร")}</legend>
+      <div className="grid grid-cols-4 gap-2">
+        {codes.map((code) => (
+          <label
+            key={code}
+            className="group relative flex min-h-[5.5rem] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-velvet-700 bg-velvet-950 px-1 py-2 text-center transition-colors has-checked:border-gold-400 has-checked:bg-velvet-800 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-gold-300"
+          >
+            <input type="radio" name={name} value={code} checked={value === code} onChange={() => onChange(code)} className="sr-only" />
+            <Check className="absolute top-1.5 right-1.5 hidden size-3.5 text-gold-400 group-has-checked:block" aria-hidden />
+            <BankLogo code={code} size={36} />
+            <span className="text-[0.75rem] leading-tight text-balance text-mist group-has-checked:text-cream">{t(BANK_SHORT[code] ?? code)}</span>
+          </label>
+        ))}
+      </div>
+      {value ? <p className="mt-2 text-sm text-mist">{t(BANK_NAMES[value] ?? value)}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-coral">
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
+  );
+}
+
 function BankForm({ intro }: { intro?: string }) {
   const { t } = useI18n();
   const { busy, run } = useRun();
   const [bankCode, setBankCode] = useState("");
   const [account, setAccount] = useState("");
   const [name, setName] = useState("");
+  const [tried, setTried] = useState(false);
+  const ids = { account: useId(), name: useId() };
+  const trimmed = name.trim().replace(/\s+/g, " ");
+  // The rules the server checks too, shown under each field once the member has tried.
+  const errors = {
+    bank: bankCode ? null : t("เลือกธนาคาร"),
+    account: account.length >= 10 && account.length <= 15 ? null : t("เลขบัญชีต้องเป็นตัวเลข 10 ถึง 15 หลัก"),
+    name: trimmed.length >= 4 && trimmed.includes(" ") ? null : t("กรอกชื่อและนามสกุลตามบัญชีธนาคาร"),
+  };
+  const show = (field: keyof typeof errors) => (tried ? errors[field] : null);
   return (
     <form
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        void run("bank", () => setBankAction({ bankCode, account, name }));
+        setTried(true);
+        if (errors.bank || errors.account || errors.name) {
+          toast.error(errors.bank ?? errors.account ?? errors.name ?? "");
+          if (!errors.bank) document.getElementById(errors.account ? ids.account : ids.name)?.focus();
+          return;
+        }
+        void run("bank", () => setBankAction({ bankCode, account, name: trimmed }));
       }}
       className="flex flex-col gap-3"
     >
       <p className="text-sm text-mist">{intro ?? t("ผูกบัญชีธนาคารที่จะรับเงินถอน ชื่อบัญชีต้องตรงกับชื่อของคุณ ตั้งได้ครั้งเดียว")}</p>
-      <label className="block">
-        <span className="mb-1.5 block text-[0.9375rem] font-medium text-cream">{t("ธนาคาร")}</span>
-        <select value={bankCode} onChange={(e) => setBankCode(e.target.value)} className="field-input">
-          <option value="">{t("เลือกธนาคาร")}</option>
-          {BANKS.map((b) => (
-            <option key={b.code} value={b.code}>
-              {t(BANK_NAMES[b.code] ?? b.code)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <BankPicker value={bankCode} onChange={setBankCode} error={show("bank")} />
       <label className="block">
         <span className="mb-1.5 block text-[0.9375rem] font-medium text-cream">{t("เลขบัญชี")}</span>
-        <input inputMode="numeric" value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, "").slice(0, 15))} className="field-input tabular-nums" />
+        <input
+          id={ids.account}
+          inputMode="numeric"
+          value={account}
+          onChange={(e) => setAccount(e.target.value.replace(/\D/g, "").slice(0, 15))}
+          aria-invalid={show("account") ? true : undefined}
+          aria-describedby={show("account") ? `${ids.account}-error` : undefined}
+          className="field-input tabular-nums"
+        />
+        {show("account") ? (
+          <span id={`${ids.account}-error`} className="mt-1.5 block text-sm text-coral">
+            {show("account")}
+          </span>
+        ) : null}
       </label>
       <label className="block">
         <span className="mb-1.5 block text-[0.9375rem] font-medium text-cream">{t("ชื่อ-นามสกุลตามบัญชี")}</span>
-        <input value={name} onChange={(e) => setName(e.target.value.slice(0, 100))} autoComplete="name" className="field-input" />
+        <input
+          id={ids.name}
+          value={name}
+          onChange={(e) => setName(e.target.value.slice(0, 100))}
+          autoComplete="name"
+          aria-invalid={show("name") ? true : undefined}
+          aria-describedby={show("name") ? `${ids.name}-error` : undefined}
+          className="field-input"
+        />
+        {show("name") ? (
+          <span id={`${ids.name}-error`} className="mt-1.5 block text-sm text-coral">
+            {show("name")}
+          </span>
+        ) : null}
       </label>
       <button type="submit" disabled={busy !== null} className="btn btn-lg btn-gold w-full">
         {busy === "bank" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Landmark className="size-5" aria-hidden />}

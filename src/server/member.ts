@@ -7,7 +7,7 @@ import { dayKey, dayStartMs } from "@/server/rules/time";
 import { getSettings } from "@/server/settings";
 import { pointsOf } from "@/server/points";
 import { levelOf } from "@/server/levels";
-import { depositOptions } from "@/server/gateway-deposits";
+import { depositOptions, gatewayLogoOf, type DepositOptions } from "@/server/gateway-deposits";
 
 /** What the member's screens show, in satang unless named otherwise. Sent to the browser as JSON. */
 export interface MemberState {
@@ -48,9 +48,17 @@ export interface MemberState {
     /** "gateway": paid on the payment gateway's page (payUrl), credited automatically */
     method: "bank" | "gateway";
     payUrl: string | null;
+    /** the gateway's logo (gateway deposits) */
+    logo: string | null;
   } | null;
-  /** how this member can deposit now (gateway limits in satang) */
-  depositOptions: { gateway: { min: number; max: number } | null; bank: boolean };
+  /** how this member can deposit now */
+  depositOptions: DepositOptions;
+  /** while turnover is owed: the latest bonuses with play conditions (what it comes from) */
+  turnoverFrom: { kind: string; note: string | null; amount: number; at: number }[];
+  /** withdrawals waiting for staff or a payment gateway */
+  withdrawalsPending: number;
+  /** deposits and withdrawals staff decided in the last 3 days (the screen tells the member once) */
+  recentReviews: { id: string; kind: "deposit" | "withdraw"; status: string; amount: number; note: string | null; at: number }[];
   withdrawalsToday: number;
 }
 
@@ -84,12 +92,13 @@ type PendingRow = {
   to_bank: string | null;
   method?: string;
   pay_url?: string | null;
+  gateway_id?: number | null;
 };
 
 /** The member's open deposit; before the back office's migration 17 there are no gateway columns to read. */
 function pendingOf(userId: number) {
   const where = "FROM deposits WHERE user_id = ? AND status IN ('awaiting','pending') ORDER BY id DESC LIMIT 1";
-  return q1<PendingRow>(`SELECT id, amount, expires_at, status, slip, to_bank, method, pay_url ${where}`, userId).catch((error: { errno?: number }) =>
+  return q1<PendingRow>(`SELECT id, amount, expires_at, status, slip, to_bank, method, pay_url, gateway_id ${where}`, userId).catch((error: { errno?: number }) =>
     error?.errno === 1054 ? q1<PendingRow>(`SELECT id, amount, expires_at, status, slip, to_bank ${where}`, userId) : Promise.reject(error),
   );
 }
@@ -134,9 +143,33 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
     q1<{ s: number | null }>("SELECT SUM(amount) AS s FROM deposits WHERE user_id = ? AND status = 'approved' AND reviewed_at >= ?", userId, checkinSince(now, activities.shop.withinDays || 1)),
     depositOptions(u.phone),
   ]);
-  const [game, level] = await Promise.all([
+  const since = now - 3 * 24 * 60 * 60_000;
+  const [turnoverFrom, withdrawalsPending, reviewed] = await Promise.all([
+    Number(u.turnover_required) > 0
+      ? q<{ type: string; note: string | null; amount: number; created_at: number }>(
+          "SELECT type, note, amount, created_at FROM transactions WHERE user_id = ? AND wallet = 'balance' AND type IN ('bonus','game','level_bonus') AND amount > 0 ORDER BY id DESC LIMIT 3",
+          userId,
+        )
+      : Promise.resolve([]),
+    q1<{ n: number }>("SELECT COUNT(*) AS n FROM withdrawals WHERE user_id = ? AND status = 'pending'", userId),
+    q<{ id: number; kind: "deposit" | "withdraw"; status: string; amount: number; note: string | null; at: number }>(
+      // QR deposits are announced by the deposit screen itself, so only bank transfers here.
+      `SELECT id, 'deposit' AS kind, status, amount, note, reviewed_at AS at FROM deposits
+         WHERE user_id = ? AND status IN ('approved','rejected') AND reviewed_at >= ? AND reviewed_by IS NOT NULL
+       UNION ALL
+       SELECT id, 'withdraw' AS kind, status, amount, note, reviewed_at AS at FROM withdrawals
+         WHERE user_id = ? AND status IN ('approved','rejected') AND reviewed_at >= ?
+       ORDER BY at DESC LIMIT 10`,
+      userId,
+      since,
+      userId,
+      since,
+    ),
+  ]);
+  const [game, level, pendingLogo] = await Promise.all([
     account ? liveGame(account.username, fresh) : Promise.resolve(null),
     levelOf(userId, activities.levels, Number(bets?.s ?? 0)),
+    pending?.method === "gateway" && pending.gateway_id ? gatewayLogoOf(Number(pending.gateway_id)) : Promise.resolve(null),
   ]);
   const streak = checkinDay(lastCheckin ? { dayKey: lastCheckin.day_key, streakDay: Number(lastCheckin.streak_day) } : null, today);
   const parseBank = (s: string | null) => {
@@ -183,9 +216,13 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
           bank: parseBank(pending.to_bank),
           method: pending.method === "gateway" ? ("gateway" as const) : ("bank" as const),
           payUrl: pending.pay_url?.startsWith("https://") ? pending.pay_url : null,
+          logo: pendingLogo,
         }
       : null,
     depositOptions: options,
+    turnoverFrom: turnoverFrom.map((r) => ({ kind: r.type, note: r.note, amount: Number(r.amount), at: Number(r.created_at) })),
+    withdrawalsPending: Number(withdrawalsPending?.n ?? 0),
+    recentReviews: reviewed.map((r) => ({ id: `${r.kind}-${r.id}`, kind: r.kind, status: r.status, amount: Number(r.amount), note: r.note, at: Number(r.at) })),
     withdrawalsToday: Number(withdrawals?.n ?? 0),
   };
 }

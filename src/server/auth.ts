@@ -149,7 +149,11 @@ async function lockRemaining(identifier: string, ip: string | null, now: number)
   return 0;
 }
 
-export type LoginResult = { ok: true; userId: number } | { ok: false; error: "locked"; minutes: number } | { ok: false; error: "credentials" | "suspended" };
+export type LoginResult =
+  | { ok: true; userId: number }
+  | { ok: false; error: "locked"; minutes: number }
+  | { ok: false; error: "credentials"; left: number }
+  | { ok: false; error: "suspended" };
 
 export async function checkLogin(phone: string, password: string, client: ClientInfo, now = Date.now()): Promise<LoginResult> {
   const id = phone.trim().slice(0, 20);
@@ -166,7 +170,9 @@ export async function checkLogin(phone: string, password: string, client: Client
   if (!user || !valid) {
     await run("INSERT INTO login_attempts (identifier, ip, at) VALUES (?, ?, ?)", id, client.ip, now);
     await authLog("login_failed", user?.id ?? null, id, client, now);
-    return { ok: false, error: "credentials" };
+    // Counted per phone whether or not it is registered: the number left gives nothing away.
+    const failures = Number((await q1<{ n: number }>("SELECT COUNT(*) AS n FROM login_attempts WHERE identifier = ? AND at > ?", id, now - LOCK_WINDOW))?.n ?? 0);
+    return { ok: false, error: "credentials", left: Math.max(0, MAX_FAILURES - failures) };
   }
   if (user.status !== "active") return { ok: false, error: "suspended" };
   await run("DELETE FROM login_attempts WHERE identifier = ?", id);

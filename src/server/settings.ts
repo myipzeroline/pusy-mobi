@@ -2,6 +2,7 @@ import "server-only";
 import { json, q } from "@/server/db";
 import { DEFAULT_ACTIVITIES, type ActivitySettings } from "@/server/rules/activities";
 import { DEFAULT_POINT_RULE, type PointRule } from "@/server/rules/points";
+import { DEFAULT_BANK_LIST, type BankListSetting } from "@/server/rules/banks";
 
 /**
  * The settings staff edit in the back office (/settings, /activities), read from the `settings`
@@ -66,6 +67,8 @@ const DEFAULTS = {
   points: DEFAULT_POINT_RULE as PointRule,
   activities: DEFAULT_ACTIVITIES as ActivitySettings,
   install: { mode: null as "production" | "staging" | null, at: 0 },
+  /** banks members may pick when linking their account, and their order (the back office's bank list) */
+  banks: DEFAULT_BANK_LIST as BankListSetting,
 };
 
 export type Settings = typeof DEFAULTS;
