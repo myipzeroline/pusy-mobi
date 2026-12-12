@@ -20,6 +20,7 @@ import {
 import Link from "next/link";
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
+import { popup } from "@/lib/popup";
 import sceneStage from "@/assets/art/scene-stage.webp";
 import sceneWelcome from "@/assets/art/scene-welcome.webp";
 import { useI18n } from "@/i18n/client";
@@ -157,6 +158,7 @@ function AuthForm({
   onForgot: () => void;
 }) {
   const { t } = useI18n();
+  const brandName = useSiteInfo()?.brand.name ?? SITE.name;
   const [values, setValues] = useState<Values>({ phone: "", password: "", referral: "", adult: false });
   const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -192,21 +194,28 @@ function AuthForm({
         ? await registerAction({ phone: values.phone, password: values.password, referral: values.referral, adult: values.adult })
         : await loginAction({ phone: values.phone, password: values.password });
       if (!r.ok) {
-        toast.error(t(r.message, r.vars));
         const field = r.field;
         if (field === "phone" || field === "password" || field === "adult" || field === "referral") {
+          // Said under the field itself.
           setServerError({ field, message: r.message, vars: r.vars });
           document.getElementById(ids[field])?.focus();
+        } else {
+          popup.error({ title: register ? t("สมัครสมาชิกไม่สำเร็จ") : t("เข้าสู่ระบบไม่สำเร็จ"), message: t(r.message, r.vars) });
         }
         return;
       }
       setMember(r.member);
       onDone();
-      toast.success(register ? t("สมัครสมาชิกสำเร็จ") : t("เข้าสู่ระบบสำเร็จ"), {
-        description: register
-          ? t("ระบบสร้างบัญชีเกม pussy888 ให้แล้ว ดูยูสเซอร์และรหัสผ่านได้ที่บัญชีของฉัน")
-          : t("ยินดีต้อนรับกลับ เลือกเกมที่อยากเล่นได้เลย"),
-      });
+      if (register) {
+        popup.success({
+          mood: "happy",
+          title: t("ยินดีต้อนรับสู่ {name}", { name: brandName }),
+          message: t("ระบบสร้างบัญชีเกม pussy888 ให้แล้ว ดูยูสเซอร์และรหัสผ่านได้ที่บัญชีของฉัน"),
+          action: { label: t("ฝากเงินเลย"), href: "/wallet" },
+        });
+      } else {
+        toast.success(t("เข้าสู่ระบบสำเร็จ"), { description: t("ยินดีต้อนรับกลับ เลือกเกมที่อยากเล่นได้เลย") });
+      }
     } catch {
       toast.error(t("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"));
     } finally {

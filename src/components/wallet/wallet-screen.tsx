@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
+import { popup, type PopupInput } from "@/lib/popup";
 import { GameAccountCard } from "@/components/game-account";
 import { Emoji } from "@/components/emoji";
 import { useI18n } from "@/i18n/client";
@@ -55,29 +56,40 @@ import { BankLogo } from "@/components/bank-logo";
 
 const baht = (satang: number, decimals: 0 | 2 = 2) => formatMoney(satang / 100, decimals);
 
-/** Run an action, toast what it says, and take the member state it returns. */
+/**
+ * Run an action and take the member state it returns. A refusal pops up (the sign-in sheet speaks for
+ * itself); success is a toast, or a popup when `notice` makes one (news the member must not miss).
+ */
 function useRun() {
   const { t } = useI18n();
   const { openAuth } = useUI();
   const [busy, setBusy] = useState<string | null>(null);
-  async function run<T>(key: string, action: () => Promise<Result<T>>, onDone?: (r: Extract<Result<T>, { ok: true }>) => void) {
+  async function run<T>(
+    key: string,
+    action: () => Promise<Result<T>>,
+    onDone?: (r: Extract<Result<T>, { ok: true }>) => void,
+    notice?: (r: Extract<Result<T>, { ok: true }>) => PopupInput,
+  ) {
     setBusy(key);
     try {
       const r = await action();
       if (!r.ok) {
-        toast.error(t(r.message, r.vars));
         if (r.login) {
+          toast.error(t(r.message, r.vars));
           setMember(null);
           openAuth("login");
         } else {
+          popup.error({ title: t("ทำรายการไม่สำเร็จ"), message: t(r.message, r.vars) });
           // The server may have moved on (a deposit expired, staff already reviewed it): show what it has now.
           void refreshMember();
         }
         return;
       }
       if (r.member !== undefined) setMember(r.member);
-      if (r.message) toast.success(t(r.message, r.vars));
-      onDone?.(r as Extract<Result<T>, { ok: true }>);
+      const ok = r as Extract<Result<T>, { ok: true }>;
+      if (notice) popup.show(notice(ok));
+      else if (r.message) toast.success(t(r.message, r.vars));
+      onDone?.(ok);
     } catch {
       toast.error(t("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"));
     } finally {
@@ -664,8 +676,15 @@ function useDepositWatch(deposit: { id: number; amount: number }, slow: boolean,
           const r = await depositStatusAction(deposit.id);
           if (stopped) return;
           if (r.ok && r.data.status !== "awaiting" && r.data.status !== "pending") {
-            if (r.data.status === "approved") toast.success(t("ได้รับเงิน ฿{amount} แล้ว เครดิตกำลังเข้าเกม", { amount: baht(deposit.amount, 0) }));
-            else toast(t("รายการชำระเงินนี้ปิดแล้ว"));
+            if (r.data.status === "approved") {
+              popup.success({
+                key: `deposit-${deposit.id}`,
+                title: t("เงินเข้าแล้ว!"),
+                amount: `฿${baht(deposit.amount, deposit.amount % 100 === 0 ? 0 : 2)}`,
+                message: t("เครดิตกำลังเข้าเกม pussy888 เล่นได้เลย"),
+                action: { label: t("เล่นเกมเลย"), href: "/#games" },
+              });
+            } else toast(t("รายการชำระเงินนี้ปิดแล้ว"));
             await refreshMember();
             return;
           }
@@ -851,7 +870,19 @@ function PendingDeposit({
         <button
           type="button"
           disabled={busy !== null || needSlip}
-          onClick={() => void run("confirm", () => confirmDepositAction(deposit.id))}
+          onClick={() =>
+            void run(
+              "confirm",
+              () => confirmDepositAction(deposit.id),
+              undefined,
+              () => ({
+                tone: "info",
+                title: t("แจ้งโอนแล้ว"),
+                amount: `฿${amountText}`,
+                message: t("รอเจ้าหน้าที่ตรวจสอบ เครดิตจะเข้าเกมอัตโนมัติเมื่ออนุมัติ"),
+              }),
+            )
+          }
           className="btn btn-lg btn-ruby gloss w-full"
         >
           {busy === "confirm" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Check className="size-5" aria-hidden />}
@@ -960,7 +991,17 @@ function WithdrawCard({ member }: { member: Member }) {
       toast.error(amountError);
       return;
     }
-    void run("withdraw", () => withdrawAction({ amount: value }), () => setAmount(""));
+    void run(
+      "withdraw",
+      () => withdrawAction({ amount: value }),
+      () => setAmount(""),
+      () => ({
+        tone: "info",
+        title: t("ส่งคำขอถอนแล้ว"),
+        amount: `฿${value.toLocaleString("en-US")}`,
+        message: t("รอเจ้าหน้าที่โอนเข้าบัญชีของคุณ ระบบจะแจ้งทันทีเมื่อโอนเสร็จ"),
+      }),
+    );
   }
 
   return (
@@ -1104,7 +1145,12 @@ function BankForm({ intro }: { intro?: string }) {
           if (!errors.bank) document.getElementById(errors.account ? ids.account : ids.name)?.focus();
           return;
         }
-        void run("bank", () => setBankAction({ bankCode, account, name: trimmed }));
+        void run("bank", () => setBankAction({ bankCode, account, name: trimmed }), undefined, () => ({
+          tone: "success",
+          mood: "love",
+          title: t("ผูกบัญชีรับเงินแล้ว"),
+          message: t("ฝากและถอนผ่านบัญชีนี้ได้เลย"),
+        }));
       }}
       className="flex flex-col gap-3"
     >
@@ -1172,7 +1218,15 @@ function RewardsCard({ member }: { member: Member }) {
         <div className="rounded-2xl bg-velvet-950 p-3">
           <p className="text-xs text-dust">{t("คืนยอดเสียรายสัปดาห์")}</p>
           <p className="mt-0.5 text-lg font-semibold text-cream tabular-nums">฿{baht(member.cashback)}</p>
-          <button type="button" disabled={busy !== null || member.cashback < 100} onClick={() => void run("cashback", () => claimAction("cashback"))} className="btn btn-gold mt-2 min-h-11 w-full text-sm">
+          <button type="button" disabled={busy !== null || member.cashback < 100} onClick={() =>
+              void run("cashback", () => claimAction("cashback"), undefined, (r) => ({
+                tone: "reward",
+                title: t("รับยอดเงินคืนแล้ว"),
+                amount: `฿${r.vars?.amount ?? ""}`,
+                message: t("เครดิตเข้าเกมแล้ว เล่นได้เลย"),
+                action: { label: t("เล่นเกมเลย"), href: "/#games" },
+              }))
+            } className="btn btn-gold mt-2 min-h-11 w-full text-sm">
             {busy === "cashback" ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
             {t("รับเข้าเกม")}
           </button>
@@ -1180,7 +1234,15 @@ function RewardsCard({ member }: { member: Member }) {
         <div className="rounded-2xl bg-velvet-950 p-3">
           <p className="text-xs text-dust">{t("ค่าแนะนำเพื่อน")}</p>
           <p className="mt-0.5 text-lg font-semibold text-cream tabular-nums">฿{baht(member.affiliate)}</p>
-          <button type="button" disabled={busy !== null || member.affiliate < 100} onClick={() => void run("affiliate", () => claimAction("affiliate"))} className="btn btn-gold mt-2 min-h-11 w-full text-sm">
+          <button type="button" disabled={busy !== null || member.affiliate < 100} onClick={() =>
+              void run("affiliate", () => claimAction("affiliate"), undefined, (r) => ({
+                tone: "reward",
+                title: t("รับค่าแนะนำแล้ว"),
+                amount: `฿${r.vars?.amount ?? ""}`,
+                message: t("เครดิตเข้าเกมแล้ว เล่นได้เลย"),
+                action: { label: t("เล่นเกมเลย"), href: "/#games" },
+              }))
+            } className="btn btn-gold mt-2 min-h-11 w-full text-sm">
             {busy === "affiliate" ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
             {t("รับเข้าเกม")}
           </button>
@@ -1193,7 +1255,14 @@ function RewardsCard({ member }: { member: Member }) {
         className="mt-4 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          void run("voucher", () => voucherAction(code), () => setCode(""));
+          void run("voucher", () => voucherAction(code), () => setCode(""), (r) => ({
+            tone: "reward",
+            mood: "wow",
+            title: t("ใช้คูปองสำเร็จ"),
+            amount: `฿${r.vars?.amount ?? ""}`,
+            message: t("เครดิตเข้าเกมแล้ว เล่นได้เลย"),
+            action: { label: t("เล่นเกมเลย"), href: "/#games" },
+          }));
         }}
       >
         <label className="sr-only" htmlFor="voucher-code">

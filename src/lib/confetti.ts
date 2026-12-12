@@ -34,3 +34,23 @@ export async function burst(origin: { x: number; y: number }, options: BurstOpti
     ...options,
   });
 }
+
+/**
+ * The same burst drawn on a canvas of our own: inside a modal dialog, whose top layer covers the page's
+ * confetti canvas. `origin` is a fraction of that canvas.
+ */
+export async function burstIn(canvas: HTMLCanvasElement, origin: { x: number; y: number }, options: BurstOptions = {}) {
+  const { default: confetti } = await import("canvas-confetti");
+  const fire = confetti.create(canvas, { resize: true, useWorker: false, disableForReducedMotion: true });
+  await fire({
+    particleCount: 110,
+    spread: 80,
+    startVelocity: 34,
+    ticks: 230,
+    scalar: 0.9,
+    origin,
+    colors: BRAND_CONFETTI,
+    ...options,
+  });
+  fire.reset();
+}

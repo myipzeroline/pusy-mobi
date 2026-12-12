@@ -2,12 +2,10 @@
 
 import { Check, Lock } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { toast } from "sonner";
+import { popup } from "@/lib/popup";
 import objCalendar from "@/assets/art/obj-calendar.webp";
 import { useI18n } from "@/i18n/client";
-import { burst, originOf } from "@/lib/confetti";
 import { cx, formatMoney } from "@/lib/format";
-import { useReducedMotion } from "@/lib/motion";
 import { useSiteInfo } from "@/lib/site-info";
 import { setMember, useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
@@ -35,7 +33,6 @@ export function DailyCheckin() {
   const site = useSiteInfo();
   const { member } = useAppState();
   const { openAuth } = useUI();
-  const reduced = useReducedMotion();
   const { t, rich, href } = useI18n();
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [popped, setPopped] = useState<number | null>(null);
@@ -64,15 +61,15 @@ export function DailyCheckin() {
     try {
       const r = await checkinAction();
       if (!r.ok) {
-        toast.error(t(r.message, r.vars));
+        popup.error({ title: t("ยังเช็คอินไม่ได้"), message: t(r.message, r.vars) });
         return;
       }
       setMember(r.member);
       setPopped(index);
-      const tile = tileRefs.current[index];
-      if (tile && !reduced) void burst(originOf(tile, 0.4), { particleCount: 36, spread: 60, startVelocity: 20, scalar: 0.7 });
-      toast.success(t("รับ {n} แต้มแล้ว", { n: r.data.points }), {
-        description: index === cycle - 1 ? t("ครบ 7 วัน พรุ่งนี้เริ่มรอบใหม่") : t("ใช้แต้มหมุนกงล้อหรือแลกเครดิตได้"),
+      popup.reward({
+        title: t("เช็คอินสำเร็จ"),
+        amount: t("+{n} แต้ม", { n: r.data.points }),
+        message: index === cycle - 1 ? t("ครบ 7 วัน พรุ่งนี้เริ่มรอบใหม่") : t("ใช้แต้มหมุนกงล้อหรือแลกเครดิตได้"),
       });
     } finally {
       setPending(false);

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Anuphan, Kantumruy_Pro, Mitr, Noto_Sans_Lao_Looped } from "next/font/google";
 import { AppHeader } from "@/components/app-header";
 import { AppToaster } from "@/components/app-toaster";
+import { GamePopupHost } from "@/components/game-popup";
 import { BottomNav } from "@/components/bottom-nav";
 import { GlobalSheets } from "@/components/global-sheets";
 import { InstallBar } from "@/components/install-bar";
@@ -116,6 +117,7 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
             <GlobalSheets />
             <ReviewNotices />
             <AppToaster />
+            <GamePopupHost />
           </Providers>
           </SiteInfoProvider>
         </I18nProvider>

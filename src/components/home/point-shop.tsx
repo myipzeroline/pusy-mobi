@@ -3,6 +3,7 @@
 import { LoaderCircle } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { popup } from "@/lib/popup";
 import objGifts from "@/assets/art/obj-gifts.webp";
 import { useI18n } from "@/i18n/client";
 import { cx, formatMoney } from "@/lib/format";
@@ -34,11 +35,16 @@ export function PointShop() {
     try {
       const r = await redeemAction(id);
       if (!r.ok) {
-        toast.error(t(r.message, r.vars));
+        popup.error({ title: t("แลกแต้มไม่สำเร็จ"), message: t(r.message, r.vars) });
         return;
       }
       setMember(r.member);
-      toast.success(t("แลกเครดิต ฿{amount} เข้าเกมแล้ว", { amount: formatMoney(r.data.credit / 100, 0) }));
+      popup.reward({
+        title: t("แลกแต้มสำเร็จ"),
+        amount: `฿${formatMoney(r.data.credit / 100, 0)}`,
+        message: t("เครดิตเข้าเกมแล้ว เล่นได้เลย"),
+        action: { label: t("เล่นเกมเลย"), href: "/#games" },
+      });
     } catch {
       toast.error(t("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"));
     } finally {

@@ -3,6 +3,7 @@
 import { Copy, Download, Eye, EyeOff, KeyRound, LoaderCircle, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { popup } from "@/lib/popup";
 import { useI18n } from "@/i18n/client";
 import { cx } from "@/lib/format";
 import { useSiteInfo } from "@/lib/site-info";
@@ -42,7 +43,7 @@ export function GameAccountCard({ className, compact = false }: { className?: st
     setBusy("show");
     try {
       const r = await gamePasswordAction();
-      if (!r.ok) toast.error(t(r.message, r.vars));
+      if (!r.ok) popup.error({ title: t("ดูรหัสผ่านไม่ได้"), message: t(r.message, r.vars) });
       else {
         setPassword(r.data.password);
         setShown(true);
@@ -57,11 +58,16 @@ export function GameAccountCard({ className, compact = false }: { className?: st
     setBusy("reset");
     try {
       const r = await resetGamePasswordAction({});
-      if (!r.ok) toast.error(t(r.message, r.vars));
+      if (!r.ok) popup.error({ title: t("ตั้งรหัสผ่านใหม่ไม่สำเร็จ"), message: t(r.message, r.vars) });
       else {
         setPassword(r.data.password);
         setShown(true);
-        toast.success(t("ตั้งรหัสผ่านเกมใหม่แล้ว"), { description: t("ใช้รหัสใหม่นี้เข้าแอป pussy888") });
+        popup.success({
+          mood: "happy",
+          title: t("ตั้งรหัสผ่านเกมใหม่แล้ว"),
+          message: t("ใช้รหัสใหม่นี้เข้าแอป pussy888"),
+          detail: { label: t("รหัสผ่านใหม่"), text: r.data.password },
+        });
       }
     } finally {
       setBusy(null);
@@ -72,10 +78,10 @@ export function GameAccountCard({ className, compact = false }: { className?: st
     setBusy("create");
     try {
       const r = await gameAccountAction();
-      if (!r.ok) toast.error(t(r.message, r.vars));
+      if (!r.ok) popup.error({ title: t("สร้างบัญชีเกมไม่สำเร็จ"), message: t(r.message, r.vars) });
       else {
         setMember(r.member);
-        toast.success(t("บัญชีเกมพร้อมแล้ว"));
+        popup.success({ mood: "happy", title: t("บัญชีเกมพร้อมแล้ว"), message: t("ดูยูสเซอร์และรหัสผ่านได้ที่นี่ แล้วเข้าเล่นในแอป pussy888 ได้เลย") });
       }
     } finally {
       setBusy(null);

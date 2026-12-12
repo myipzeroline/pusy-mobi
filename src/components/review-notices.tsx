@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect } from "react";
-import { toast } from "sonner";
 import { useI18n } from "@/i18n/client";
 import { formatMoney } from "@/lib/format";
+import { popup } from "@/lib/popup";
 import { refreshMember, useAppState } from "@/lib/store";
 
 const baht = (satang: number) => formatMoney(satang / 100, satang % 100 === 0 ? 0 : 2);
 
 /**
- * Tells the member once when staff decide a deposit or withdrawal (or a gateway pays it), on whatever
+ * Tells the member once, in a game popup, when staff decide a deposit or withdrawal (or a gateway pays it), on whatever
  * page they are: what this browser has already shown is remembered. While something waits for staff,
  * the member's state is asked for again every 20 seconds, so the news arrives without a reload.
  */
@@ -27,13 +27,32 @@ export function ReviewNotices() {
       window.localStorage.setItem(key, String(latest || Date.now()));
       return;
     }
+    // A popup each, oldest first: money news is the one thing a member must not miss.
     for (const r of member.recentReviews.filter((x) => x.at > seen).reverse()) {
-      const amount = baht(r.amount);
-      const why = r.note ? { description: r.note } : undefined;
-      if (r.kind === "withdraw" && r.status === "approved") toast.success(t("ถอนเงิน ฿{amount} สำเร็จ โอนเข้าบัญชีของคุณแล้ว", { amount }));
-      else if (r.kind === "withdraw") toast.error(t("รายการถอน ฿{amount} ไม่ผ่าน คืนเครดิตเข้าเกมให้แล้ว", { amount }), why);
-      else if (r.status === "approved") toast.success(t("ฝากเงิน ฿{amount} ผ่านการตรวจแล้ว เครดิตเข้าเกมเรียบร้อย", { amount }));
-      else toast.error(t("รายการฝาก ฿{amount} ไม่ผ่านการตรวจ", { amount }), why);
+      const amount = `฿${baht(r.amount)}`;
+      const why = r.note ? { label: t("เหตุผล"), text: r.note } : null;
+      if (r.kind === "withdraw" && r.status === "approved") {
+        popup.success({ key: r.id, mood: "love", title: t("ถอนเงินสำเร็จ"), amount, message: t("โอนเข้าบัญชีของคุณแล้ว ตรวจดูได้ในแอปธนาคาร") });
+      } else if (r.kind === "withdraw") {
+        popup.error({ key: r.id, title: t("รายการถอนไม่ผ่าน"), amount, message: t("คืนเครดิตเข้าเกมให้แล้ว"), detail: why });
+      } else if (r.status === "approved") {
+        popup.success({
+          key: r.id,
+          title: t("ฝากเงินสำเร็จ"),
+          amount,
+          message: t("เครดิตเข้าเกมเรียบร้อย เล่นได้เลย"),
+          action: { label: t("เล่นเกมเลย"), href: "/#games" },
+        });
+      } else {
+        popup.error({
+          key: r.id,
+          title: t("รายการฝากไม่ผ่านการตรวจ"),
+          amount,
+          message: t("ถ้าโอนเงินไปแล้ว ส่งสลิปให้แอดมินตรวจได้เลย"),
+          detail: why,
+          action: { label: t("ติดต่อแอดมิน"), contact: true },
+        });
+      }
     }
     if (latest > seen) window.localStorage.setItem(key, String(latest));
   }, [member, t]);

@@ -3,6 +3,7 @@
 import { LoaderCircle } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import { popup } from "@/lib/popup";
 import objWheel from "@/assets/art/obj-wheel.webp";
 import { useI18n } from "@/i18n/client";
 import { burst, originOf } from "@/lib/confetti";
@@ -115,7 +116,7 @@ export function LuckyWheel() {
     }
     if (!r.ok) {
       setSpinning(false);
-      toast.error(t(r.message, r.vars));
+      popup.error({ title: t("หมุนกงล้อไม่ได้"), message: t(r.message, r.vars) });
       return;
     }
     const won = { slot: r.data.slot, prize: r.data.prize, n: Date.now() };
