@@ -13,6 +13,9 @@ import { clearSessionCookie, currentMemberId, sessionToken, setSessionCookie } f
 import { getSettings } from "@/server/settings";
 import { saveSlip } from "@/server/uploads";
 import { q1 } from "@/server/db";
+import { cancelGatewayDeposit, createGatewayDeposit, depositStatus } from "@/server/gateway-deposits";
+import { isLocale } from "@/i18n/config";
+import { SITE } from "@/lib/site";
 
 /**
  * Everything the member site's screens do. Messages are Thai source text with their values; the
@@ -187,8 +190,43 @@ export async function confirmDepositAction(depositId: number): Promise<Result> {
 export async function cancelDepositAction(depositId: number): Promise<Result> {
   const userId = await member();
   if (!userId) return signInFirst;
-  await cancelDeposit(userId, Number(depositId));
+  // A QR deposit is cancelled at the payment gateway too; anything else the bank-transfer way.
+  const gateway = await cancelGatewayDeposit(userId, Number(depositId));
+  if (gateway === null) await cancelDeposit(userId, Number(depositId));
+  else if (!gateway.ok) return gateway;
   return { ok: true, message: "ยกเลิกรายการฝากแล้ว", member: await memberState(userId) };
+}
+
+/** Where the payment gateway sends the member back to: the wallet's deposit tab, in their language (https only). */
+function walletReturnUrl(lang: unknown): string | null {
+  const base = SITE.url.replace(/\/+$/, "");
+  if (!base.startsWith("https://")) return null;
+  const prefix = isLocale(lang) && lang !== "th" ? `/${lang}` : "";
+  return `${base}${prefix}/wallet#deposit`;
+}
+
+/** Start a QR deposit (or carry on with the open one) and get the payment gateway's page to send the member to. */
+export async function createGatewayDepositAction(input: { amount: number; promotionId?: number | null; lang?: string; accepted: boolean }): Promise<Result<{ payUrl: string }>> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  // The gateway credits nothing paid against its conditions (other account, other amount, late, repeated):
+  // no QR deposit is made until the member has accepted them.
+  if (input?.accepted !== true) return no("อ่านและยอมรับเงื่อนไขการฝากผ่าน QR ก่อน");
+  const limit = await limitShared(`gateway-deposit:${userId}`, 8, 60_000);
+  if (!limit.ok) return no("ทำรายการถี่เกินไป รอสักครู่แล้วลองใหม่");
+  const promotionId = Number.isInteger(input?.promotionId) && Number(input.promotionId) > 0 ? Number(input.promotionId) : null;
+  const r = await createGatewayDeposit(userId, Math.round(Number(input?.amount) * 100), promotionId, walletReturnUrl(input?.lang));
+  if (!r.ok) return r;
+  return { ok: true, data: { payUrl: r.payUrl }, member: await memberState(userId) };
+}
+
+/** The status of one of the member's deposits, for following a QR payment. */
+export async function depositStatusAction(depositId: number): Promise<Result<{ status: string }>> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (!limitLocal(`deposit-status:${userId}`, 40, 60_000).ok) return no("ทำรายการถี่เกินไป รอสักครู่แล้วลองใหม่");
+  const status = await depositStatus(userId, Number(depositId));
+  return status ? { ok: true, data: { status } } : no("ไม่พบรายการฝาก");
 }
 
 export async function withdrawAction(input: { amount: number }): Promise<Result> {

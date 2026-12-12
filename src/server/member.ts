@@ -7,6 +7,7 @@ import { dayKey, dayStartMs } from "@/server/rules/time";
 import { getSettings } from "@/server/settings";
 import { pointsOf } from "@/server/points";
 import { levelOf } from "@/server/levels";
+import { depositOptions } from "@/server/gateway-deposits";
 
 /** What the member's screens show, in satang unless named otherwise. Sent to the browser as JSON. */
 export interface MemberState {
@@ -37,7 +38,19 @@ export interface MemberState {
   checkin: { claimedToday: boolean; day: number; streak: number; missing: number };
   wheel: { spinsToday: number };
   shop: { mineToday: number; deposited: number };
-  pendingDeposit: { id: number; amount: number; expiresAt: number; status: "awaiting" | "pending"; hasSlip: boolean; bank: { bank: string; account: string; name: string } | null } | null;
+  pendingDeposit: {
+    id: number;
+    amount: number;
+    expiresAt: number;
+    status: "awaiting" | "pending";
+    hasSlip: boolean;
+    bank: { bank: string; account: string; name: string } | null;
+    /** "gateway": paid on the payment gateway's page (payUrl), credited automatically */
+    method: "bank" | "gateway";
+    payUrl: string | null;
+  } | null;
+  /** how this member can deposit now (gateway limits in satang) */
+  depositOptions: { gateway: { min: number; max: number } | null; bank: boolean };
   withdrawalsToday: number;
 }
 
@@ -61,6 +74,25 @@ export async function liveGame(username: string, fresh = false) {
 }
 
 export const forgetLive = (username: string) => void live.delete(username);
+
+type PendingRow = {
+  id: number;
+  amount: number;
+  expires_at: number;
+  status: "awaiting" | "pending";
+  slip: string | null;
+  to_bank: string | null;
+  method?: string;
+  pay_url?: string | null;
+};
+
+/** The member's open deposit; before the back office's migration 17 there are no gateway columns to read. */
+function pendingOf(userId: number) {
+  const where = "FROM deposits WHERE user_id = ? AND status IN ('awaiting','pending') ORDER BY id DESC LIMIT 1";
+  return q1<PendingRow>(`SELECT id, amount, expires_at, status, slip, to_bank, method, pay_url ${where}`, userId).catch((error: { errno?: number }) =>
+    error?.errno === 1054 ? q1<PendingRow>(`SELECT id, amount, expires_at, status, slip, to_bank ${where}`, userId) : Promise.reject(error),
+  );
+}
 
 export async function memberState(userId: number, { fresh = false }: { fresh?: boolean } = {}): Promise<MemberState | null> {
   const u = await q1<{
@@ -87,7 +119,7 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
   const todayStart = dayStartMs(today);
   const monthStart = dayStartMs(`${today.slice(0, 8)}01`);
   const { activities } = await getSettings();
-  const [account, points, invited, commission, bets, lastCheckin, spins, redeemed, pending, withdrawals, checkinDeposits, shopDeposits] = await Promise.all([
+  const [account, points, invited, commission, bets, lastCheckin, spins, redeemed, pending, withdrawals, checkinDeposits, shopDeposits, options] = await Promise.all([
     q1<{ username: string; status: string }>("SELECT username, status FROM game_accounts WHERE user_id = ?", userId),
     pointsOf(userId),
     q1<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE upline1_id = ?", userId),
@@ -96,13 +128,11 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
     q1<{ day_key: string; streak_day: number }>("SELECT day_key, streak_day FROM member_checkins WHERE user_id = ? ORDER BY day_key DESC LIMIT 1", userId),
     q1<{ n: number }>("SELECT COUNT(*) AS n FROM wheel_spins WHERE user_id = ? AND created_at >= ?", userId, todayStart),
     q1<{ n: number }>("SELECT COUNT(*) AS n FROM member_redemptions WHERE user_id = ? AND day_key = ?", userId, today),
-    q1<{ id: number; amount: number; expires_at: number; status: "awaiting" | "pending"; slip: string | null; to_bank: string | null }>(
-      "SELECT id, amount, expires_at, status, slip, to_bank FROM deposits WHERE user_id = ? AND status IN ('awaiting','pending') ORDER BY id DESC LIMIT 1",
-      userId,
-    ),
+    pendingOf(userId),
     q1<{ n: number }>("SELECT COUNT(*) AS n FROM withdrawals WHERE user_id = ? AND created_at >= ? AND status <> 'rejected'", userId, todayStart),
     q1<{ s: number | null }>("SELECT SUM(amount) AS s FROM deposits WHERE user_id = ? AND status = 'approved' AND reviewed_at >= ?", userId, checkinSince(now, activities.checkin.withinDays || 1)),
     q1<{ s: number | null }>("SELECT SUM(amount) AS s FROM deposits WHERE user_id = ? AND status = 'approved' AND reviewed_at >= ?", userId, checkinSince(now, activities.shop.withinDays || 1)),
+    depositOptions(u.phone),
   ]);
   const [game, level] = await Promise.all([
     account ? liveGame(account.username, fresh) : Promise.resolve(null),
@@ -151,8 +181,11 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
           status: pending.status,
           hasSlip: !!pending.slip,
           bank: parseBank(pending.to_bank),
+          method: pending.method === "gateway" ? ("gateway" as const) : ("bank" as const),
+          payUrl: pending.pay_url?.startsWith("https://") ? pending.pay_url : null,
         }
       : null,
+    depositOptions: options,
     withdrawalsToday: Number(withdrawals?.n ?? 0),
   };
 }

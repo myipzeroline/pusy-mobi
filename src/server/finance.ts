@@ -16,13 +16,14 @@ import { levelOf, withdrawnSince } from "@/server/levels";
  * Money in and out for members. Errors come back as a Thai message (the member site's source
  * language, translated on the screen) with its values.
  *
- * Deposits are approved by staff in the back office, which then pushes the credit into the game.
+ * Bank-transfer deposits are approved by staff in the back office, which then pushes the credit into
+ * the game; deposits through a payment gateway are in gateway-deposits.ts and credited by the back office's scheduler.
  * A withdrawal takes the credit out of the game first (pussy888 refuses while the member is in a
  * game), then records the request; staff pay it from the back office.
  */
 
 export type Fail = { ok: false; message: string; vars?: Record<string, string | number> };
-const fail = (message: string, vars?: Record<string, string | number>): Fail => ({ ok: false, message, vars });
+export const fail = (message: string, vars?: Record<string, string | number>): Fail => ({ ok: false, message, vars });
 
 const baht = (satang: number) => (satang / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
@@ -88,7 +89,7 @@ interface PromotionRow {
   active: number;
 }
 
-async function promotionProblem(userId: number, promotionId: number, amount: number): Promise<Fail | null> {
+export async function promotionProblem(userId: number, promotionId: number, amount: number): Promise<Fail | null> {
   const p = await q1<PromotionRow>("SELECT * FROM promotions WHERE id = ?", promotionId);
   if (!p || !p.active) return fail("โปรโมชั่นนี้ปิดแล้ว");
   if (p.bonus_percent <= 0) return fail("โปรโมชั่นนี้ไม่ได้ให้โบนัสเงินฝาก");

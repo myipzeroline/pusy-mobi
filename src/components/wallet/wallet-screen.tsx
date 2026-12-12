@@ -3,7 +3,10 @@
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  Ban,
   Check,
+  Clock3,
+  Coins,
   Copy,
   Gift,
   History,
@@ -11,6 +14,8 @@ import {
   KeyRound,
   Landmark,
   LoaderCircle,
+  QrCode,
+  ShieldCheck,
   Ticket,
   UserRound,
   X,
@@ -34,6 +39,8 @@ import {
   claimAction,
   confirmDepositAction,
   createDepositAction,
+  createGatewayDepositAction,
+  depositStatusAction,
   historyAction,
   setBankAction,
   uploadSlipAction,
@@ -299,6 +306,12 @@ function BalanceCard({ member }: { member: Member }) {
 
 const QUICK = [100, 300, 500, 1000];
 
+type Method = "gateway" | "bank";
+
+/**
+ * Deposit: through the payment gateway (QR, credited automatically) or by bank transfer with a slip
+ * that staff check. With both on offer the member picks; the amount and promotion carry across.
+ */
 function DepositCard({ member, promotions }: { member: Member; promotions: Promotion[] }) {
   const { t } = useI18n();
   const site = useSiteInfo();
@@ -310,8 +323,12 @@ function DepositCard({ member, promotions }: { member: Member; promotions: Promo
     const wanted = Number(new URLSearchParams(window.location.search).get("promo"));
     return bonusPromos.some((p) => p.id === wanted) ? wanted : null;
   });
+  const options = member.depositOptions;
+  const [picked, setPicked] = useState<Method>("gateway");
+  const method: Method = options.gateway && (picked === "gateway" || !options.bank) ? "gateway" : "bank";
   const pending = member.pendingDeposit;
   const wallet = site?.wallet;
+  const promoPicker = <PromoPicker promos={bonusPromos} value={promotionId} onChange={setPromotionId} />;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -323,62 +340,354 @@ function DepositCard({ member, promotions }: { member: Member; promotions: Promo
     void run("create", () => createDepositAction({ amount: value, promotionId }));
   }
 
+  if (pending) {
+    return <Panel>{pending.method === "gateway" ? <PendingQr deposit={pending} busy={busy} run={run} /> : <PendingDeposit deposit={pending} busy={busy} run={run} />}</Panel>;
+  }
+
   return (
     <Panel>
-      {pending ? (
-        <PendingDeposit deposit={pending} busy={busy} run={run} />
-      ) : (
-        <form onSubmit={submit} className="flex flex-col gap-3">
-          <label className="block">
-            <span className="mb-1.5 block text-[0.9375rem] font-medium text-cream">{t("จำนวนเงิน (บาท)")}</span>
-            <input
-              inputMode="numeric"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/\D/g, "").slice(0, 7))}
-              placeholder={wallet ? t("ขั้นต่ำ {min} บาท", { min: baht(wallet.depositMin, 0) }) : "100"}
-              className="field-input text-lg tabular-nums"
-            />
-          </label>
-          <div className="grid grid-cols-4 gap-2">
-            {QUICK.map((q) => (
-              <button key={q} type="button" onClick={() => setAmount(String(q))} className={cx("btn min-h-11 text-sm", amount === String(q) ? "btn-gold" : "btn-outline")}>
-                {q.toLocaleString("en-US")}
-              </button>
-            ))}
-          </div>
-          {bonusPromos.length > 0 ? (
-            <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1.5 text-[0.9375rem] font-medium text-cream">{t("รับโปรโมชั่น")}</legend>
-              <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-velvet-700 px-3 text-sm text-mist">
-                <input type="radio" name="promo" checked={promotionId === null} onChange={() => setPromotionId(null)} className="size-5 accent-gold-400" />
-                {t("ไม่รับโปรโมชั่น")}
-              </label>
-              {bonusPromos.map((p) => (
-                <label key={p.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-velvet-700 px-3 py-2.5 text-sm">
-                  <input type="radio" name="promo" checked={promotionId === p.id} onChange={() => setPromotionId(p.id)} className="mt-0.5 size-5 shrink-0 accent-gold-400" />
-                  <span>
-                    <span className="block font-semibold text-cream">{p.title}</span>
-                    <span className="block text-xs text-mist">
-                      {t("โบนัส {pct}%", { pct: p.bonusPercent })}
-                      {p.maxBonus > 0 ? ` · ${t("สูงสุด ฿{amount}", { amount: baht(p.maxBonus, 0) })}` : ""}
-                      {p.minDeposit > 0 ? ` · ${t("ฝากขั้นต่ำ ฿{amount}", { amount: baht(p.minDeposit, 0) })}` : ""}
-                      {p.turnoverX > 0 ? ` · ${t("ทำยอดเล่น {x} เท่าก่อนถอน", { x: p.turnoverX })}` : ""}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          ) : null}
-          <button type="submit" disabled={busy !== null} className="btn btn-lg btn-gold w-full">
-            {busy === "create" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <ArrowDownToLine className="size-5" aria-hidden />}
-            {t("สร้างรายการฝาก")}
-          </button>
-          <p className="text-xs text-dust">
-            {t("ระบบจะแสดงบัญชีให้โอนและยอดที่ต้องโอน เมื่อเจ้าหน้าที่ตรวจแล้ว เครดิตจะเข้าเกม pussy888 อัตโนมัติ")}
-          </p>
-        </form>
-      )}
+      <div className="flex flex-col gap-4">
+        {options.gateway && options.bank ? <MethodPicker value={method} onChange={setPicked} /> : null}
+        {method === "gateway" && options.gateway ? (
+          <QrDepositForm member={member} limits={options.gateway} amount={amount} setAmount={setAmount} promotionId={promotionId} promoPicker={promoPicker} busy={busy} run={run} />
+        ) : (
+          <form onSubmit={submit} className="flex flex-col gap-3">
+            <AmountField amount={amount} setAmount={setAmount} quick={QUICK} placeholder={wallet ? t("ขั้นต่ำ {min} บาท", { min: baht(wallet.depositMin, 0) }) : "100"} />
+            {promoPicker}
+            <button type="submit" disabled={busy !== null} className="btn btn-lg btn-gold w-full">
+              {busy === "create" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <ArrowDownToLine className="size-5" aria-hidden />}
+              {t("สร้างรายการฝาก")}
+            </button>
+            <p className="text-xs text-dust">
+              {t("ระบบจะแสดงบัญชีให้โอนและยอดที่ต้องโอน เมื่อเจ้าหน้าที่ตรวจแล้ว เครดิตจะเข้าเกม pussy888 อัตโนมัติ")}
+            </p>
+          </form>
+        )}
+      </div>
     </Panel>
+  );
+}
+
+const METHODS: { id: Method; Icon: LucideIcon; label: string; hint: string }[] = [
+  { id: "gateway", Icon: QrCode, label: "ฝากผ่าน QR", hint: "เงินเข้าอัตโนมัติ" },
+  { id: "bank", Icon: Landmark, label: "โอนผ่านธนาคาร", hint: "แนบสลิป รอตรวจ" },
+];
+
+/** Two ways to deposit, as real radio buttons (arrow keys move between them) drawn like the wallet's tabs. */
+function MethodPicker({ value, onChange }: { value: Method; onChange: (method: Method) => void }) {
+  const { t } = useI18n();
+  const name = useId();
+  return (
+    <fieldset>
+      <legend className="sr-only">{t("วิธีฝากเงิน")}</legend>
+      <div className="grid grid-cols-2 gap-1 rounded-2xl border border-velvet-700 bg-velvet-950 p-1">
+        {METHODS.map(({ id, Icon, label, hint }) => (
+          <label key={id} className="game-tab relative flex min-h-16 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-2 text-center">
+            <input type="radio" name={name} value={id} checked={value === id} onChange={() => onChange(id)} className="sr-only" />
+            <span className="flex items-center gap-1.5 text-[0.9375rem] leading-tight font-semibold">
+              <Icon className="size-5 shrink-0" aria-hidden />
+              {t(label)}
+            </span>
+            <span className="text-xs leading-tight opacity-85">{t(hint)}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function AmountField({ amount, setAmount, quick, placeholder }: { amount: string; setAmount: (v: string) => void; quick: number[]; placeholder: string }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <label className="block">
+        <span className="mb-1.5 block text-[0.9375rem] font-medium text-cream">{t("จำนวนเงิน (บาท)")}</span>
+        <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, "").slice(0, 7))} placeholder={placeholder} className="field-input text-lg tabular-nums" />
+      </label>
+      {quick.length > 0 ? (
+        <div className="grid grid-cols-4 gap-2">
+          {quick.map((q) => (
+            <button key={q} type="button" onClick={() => setAmount(String(q))} className={cx("btn min-h-11 text-sm", amount === String(q) ? "btn-gold" : "btn-outline")}>
+              {q.toLocaleString("en-US")}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function PromoPicker({ promos, value, onChange }: { promos: Promotion[]; value: number | null; onChange: (id: number | null) => void }) {
+  const { t } = useI18n();
+  if (promos.length === 0) return null;
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1.5 text-[0.9375rem] font-medium text-cream">{t("รับโปรโมชั่น")}</legend>
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-velvet-700 px-3 text-sm text-mist">
+        <input type="radio" name="promo" checked={value === null} onChange={() => onChange(null)} className="size-5 accent-gold-400" />
+        {t("ไม่รับโปรโมชั่น")}
+      </label>
+      {promos.map((p) => (
+        <label key={p.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-velvet-700 px-3 py-2.5 text-sm">
+          <input type="radio" name="promo" checked={value === p.id} onChange={() => onChange(p.id)} className="mt-0.5 size-5 shrink-0 accent-gold-400" />
+          <span>
+            <span className="block font-semibold text-cream">{p.title}</span>
+            <span className="block text-xs text-mist">
+              {t("โบนัส {pct}%", { pct: p.bonusPercent })}
+              {p.maxBonus > 0 ? ` · ${t("สูงสุด ฿{amount}", { amount: baht(p.maxBonus, 0) })}` : ""}
+              {p.minDeposit > 0 ? ` · ${t("ฝากขั้นต่ำ ฿{amount}", { amount: baht(p.minDeposit, 0) })}` : ""}
+              {p.turnoverX > 0 ? ` · ${t("ทำยอดเล่น {x} เท่าก่อนถอน", { x: p.turnoverX })}` : ""}
+            </span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** The gateway takes whole hundreds of baht (or exactly 50). */
+const qrAmountOk = (bahtValue: number) => Number.isInteger(bahtValue) && bahtValue > 0 && (bahtValue % 100 === 0 || bahtValue === 50);
+const QR_QUICK = [50, 100, 500, 1000];
+const QR_AMOUNT_RULE = "ยอดฝากผ่าน QR ต้องเป็น 50 บาท หรือหาร 100 ลงตัว เช่น 100, 500, 1,000";
+
+/**
+ * ZeroGatePay credits nothing paid against its conditions, and refunds nothing either: the member
+ * reads them and ticks that they accept, every time (the server refuses a QR deposit without it).
+ */
+const QR_RULES: { Icon: LucideIcon; text: string }[] = [
+  { Icon: Landmark, text: "โอนจากบัญชีที่ผูกไว้เท่านั้น" },
+  { Icon: Coins, text: "โอนให้ตรงยอดที่หน้าชำระเงินแสดงทุกสตางค์ ห้ามเกินหรือขาด" },
+  { Icon: Clock3, text: "โอนและแนบสลิปในหน้าชำระเงินภายใน 10 นาที" },
+  { Icon: Ban, text: "ห้ามโอนซ้ำ หรือใช้ QR และข้อมูลจากรายการเก่า ทุกครั้งต้องสร้างรายการใหม่" },
+];
+
+function QrRules({ accepted, setAccepted, missing }: { accepted: boolean; setAccepted: (v: boolean) => void; missing: boolean }) {
+  const { t } = useI18n();
+  const headingId = useId();
+  const errorId = useId();
+  return (
+    <section aria-labelledby={headingId} className="rounded-2xl border border-velvet-700 bg-velvet-950 p-3">
+      <h3 id={headingId} className="flex items-center gap-2 text-[0.9375rem] font-semibold text-cream">
+        <ShieldCheck className="size-5 text-gold-400" aria-hidden />
+        {t("เงื่อนไขการฝากผ่าน QR")}
+      </h3>
+      <ul className="mt-2 flex flex-col gap-1.5 text-sm leading-snug text-mist">
+        {QR_RULES.map(({ Icon, text }) => (
+          <li key={text} className="flex gap-2">
+            <Icon className="mt-0.5 size-4 shrink-0 text-gold-400" aria-hidden />
+            <span className="text-pretty">{t(text)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-sm leading-snug text-coral text-pretty">{t("ไม่ทำตามเงื่อนไข จะไม่ได้รับเครดิต และขอคืนเงินไม่ได้ทุกกรณี")}</p>
+      <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-cream">
+        <input
+          type="checkbox"
+          checked={accepted}
+          onChange={(e) => setAccepted(e.target.checked)}
+          aria-invalid={missing || undefined}
+          aria-describedby={missing ? errorId : undefined}
+          className="size-5 shrink-0 accent-gold-400"
+        />
+        {t("ฉันอ่านและยอมรับเงื่อนไขการฝากผ่าน QR")}
+      </label>
+      {missing ? (
+        <p id={errorId} className="text-sm text-coral">
+          {t("อ่านและยอมรับเงื่อนไขการฝากผ่าน QR ก่อน")}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function QrDepositForm({
+  member,
+  limits,
+  amount,
+  setAmount,
+  promotionId,
+  promoPicker,
+  busy,
+  run,
+}: {
+  member: Member;
+  limits: { min: number; max: number };
+  amount: string;
+  setAmount: (v: string) => void;
+  promotionId: number | null;
+  promoPicker: ReactNode;
+  busy: string | null;
+  run: ReturnType<typeof useRun>["run"];
+}) {
+  const { t, locale } = useI18n();
+  const [accepted, setAccepted] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const min = limits.min / 100;
+  const max = limits.max / 100;
+  const value = Number(amount);
+  const offStep = amount !== "" && value > 0 && !qrAmountOk(value);
+  const ready = qrAmountOk(value) && value >= min && value <= max;
+
+  // The money must come from the member's own account: bind it first (it also receives withdrawals).
+  if (!member.bank) return <BankForm intro={t("ผูกบัญชีธนาคารของคุณก่อน ใช้ทั้งโอนฝากผ่าน QR และรับเงินถอน ชื่อบัญชีต้องตรงกับชื่อของคุณ ตั้งได้ครั้งเดียว")} />;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!Number.isInteger(value) || value <= 0) {
+      toast.error(t("กรอกจำนวนเงินเป็นบาทเต็ม"));
+      return;
+    }
+    if (!qrAmountOk(value)) {
+      toast.error(t(QR_AMOUNT_RULE));
+      return;
+    }
+    if (!accepted) {
+      setMissing(true);
+      return;
+    }
+    void run("qr", () => createGatewayDepositAction({ amount: value, promotionId, lang: locale, accepted }), (r) => window.location.assign(r.data.payUrl));
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3">
+      <div className="flex items-center gap-3 rounded-2xl bg-velvet-950 p-3 text-sm">
+        <Landmark className="size-5 shrink-0 text-gold-400" aria-hidden />
+        <div className="min-w-0">
+          <p className="text-xs text-mist">{t("โอนจากบัญชีนี้เท่านั้น")}</p>
+          <p className="truncate font-semibold text-cream">
+            {t(BANK_NAMES[member.bank.code] ?? member.bank.code)} <span className="font-normal text-mist tabular-nums">{member.bank.account}</span>
+          </p>
+        </div>
+      </div>
+      <AmountField
+        amount={amount}
+        setAmount={setAmount}
+        quick={QR_QUICK.filter((q) => q >= min && q <= max)}
+        placeholder={t("ขั้นต่ำ {min} บาท", { min: baht(limits.min, 0) })}
+      />
+      {offStep ? <p className="-mt-1 text-sm text-coral">{t(QR_AMOUNT_RULE)}</p> : null}
+      {promoPicker}
+      <QrRules
+        accepted={accepted}
+        setAccepted={(v) => {
+          setAccepted(v);
+          if (v) setMissing(false);
+        }}
+        missing={missing}
+      />
+      <button type="submit" disabled={busy !== null} className="btn btn-lg btn-gold w-full">
+        {busy === "qr" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <QrCode className="size-5" aria-hidden />}
+        {/* The amount on the button: one last look before paying. */}
+        {ready ? t("ชำระ ฿{amount} ด้วย QR", { amount: value.toLocaleString("en-US") }) : t("ชำระเงินด้วย QR")}
+      </button>
+      <ul className="flex flex-col gap-1 text-xs text-dust">
+        <li>{t("สแกน QR ด้วยแอปธนาคารของบัญชีที่ผูกไว้ เครดิตเข้าเกมอัตโนมัติทันทีที่ชำระสำเร็จ")}</li>
+        <li>{t("ฝากได้ครั้งละ ฿{min} ถึง ฿{max}", { min: baht(limits.min, 0), max: baht(limits.max, 0) })}</li>
+      </ul>
+    </form>
+  );
+}
+
+/**
+ * Follow a QR payment: ask how the deposit stands every few seconds while the page is in view (and
+ * at once on coming back to it). Paid: a toast and the fresh state; closed: the fresh state.
+ */
+function useDepositWatch(deposit: { id: number; amount: number }, slow: boolean) {
+  const { t } = useI18n();
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      if (stopped) return;
+      if (document.visibilityState === "visible") {
+        try {
+          const r = await depositStatusAction(deposit.id);
+          if (stopped) return;
+          if (r.ok && r.data.status !== "awaiting" && r.data.status !== "pending") {
+            if (r.data.status === "approved") toast.success(t("ได้รับเงิน ฿{amount} แล้ว เครดิตกำลังเข้าเกม", { amount: baht(deposit.amount, 0) }));
+            else toast(t("รายการชำระเงินนี้ปิดแล้ว"));
+            await refreshMember();
+            return;
+          }
+        } catch {
+          // offline for a moment: ask again next round
+        }
+      }
+      timer = setTimeout(tick, slow ? 10_000 : 3_000);
+    };
+    timer = setTimeout(tick, 1_500);
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || stopped) return;
+      clearTimeout(timer);
+      timer = setTimeout(tick, 300);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [deposit.id, deposit.amount, slow, t]);
+}
+
+/** A QR deposit waiting for payment on the gateway's page. */
+function PendingQr({ deposit, busy, run }: { deposit: NonNullable<Member["pendingDeposit"]>; busy: string | null; run: ReturnType<typeof useRun>["run"] }) {
+  const { t, locale } = useI18n();
+  const now = useClockSeconds(true);
+  const left = now === null ? null : Math.max(0, Math.round(deposit.expiresAt / 1000 - now));
+  useDepositWatch(deposit, left === 0);
+
+  function pay() {
+    if (deposit.payUrl) {
+      window.location.assign(deposit.payUrl);
+      return;
+    }
+    // The gateway gave no page yet (it answered slowly): ask again for this same deposit.
+    // The conditions were accepted when this deposit was made.
+    void run("pay", () => createGatewayDepositAction({ amount: deposit.amount / 100, promotionId: null, lang: locale, accepted: true }), (r) => window.location.assign(r.data.payUrl));
+  }
+
+  if (left === 0) {
+    return (
+      <div className="flex flex-col gap-3">
+        <p role="status" className="rounded-2xl bg-velvet-950 p-3 text-sm leading-relaxed text-pretty text-mist">
+          {t("หมดเวลาชำระ ฿{amount} ห้ามโอนเข้ารายการนี้อีก ถ้าโอนไปก่อนหมดเวลา ระบบจะตรวจสอบและเติมเครดิตให้อัตโนมัติ", { amount: baht(deposit.amount, 0) })}
+        </p>
+        <button type="button" disabled={busy !== null} onClick={() => void run("cancel", () => cancelDepositAction(deposit.id))} className="btn btn-lg btn-gold w-full">
+          {busy === "cancel" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <ArrowDownToLine className="size-5" aria-hidden />}
+          {t("สร้างรายการฝากใหม่")}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3 rounded-2xl bg-velvet-950 py-3 pr-4 pl-4">
+        <div>
+          <p className="text-sm text-mist">{t("ยอดฝากผ่าน QR")}</p>
+          <p className="font-display text-[1.75rem] leading-tight font-bold text-gold-300 tabular-nums">฿{baht(deposit.amount, 0)}</p>
+        </div>
+        <QrCode className="size-10 shrink-0 text-gold-400" aria-hidden />
+      </div>
+      {left !== null ? <p className={cx("text-sm", left < 120 ? "text-coral" : "text-mist")}>{t("ชำระภายใน {time}", { time: formatCountdown(left) })}</p> : null}
+      <button type="button" disabled={busy !== null} onClick={pay} className="btn btn-lg btn-ruby gloss w-full">
+        {busy === "pay" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <QrCode className="size-5" aria-hidden />}
+        {t("ไปหน้าชำระเงิน")}
+      </button>
+      <p role="status" className="flex items-center gap-2 text-sm text-mist">
+        <LoaderCircle className="size-4 shrink-0 animate-spin text-gold-400" aria-hidden />
+        {t("รอการชำระเงิน ระบบจะเติมเครดิตเข้าเกมให้อัตโนมัติ")}
+      </p>
+      <ul className="flex flex-col gap-1 text-xs leading-snug text-dust">
+        <li className="text-pretty">{t("สแกน QR แล้วยอดจะขึ้นให้เอง ถ้าโอนเองต้องโอนตามยอดที่หน้าชำระเงินแสดงทุกสตางค์ จากบัญชีที่ผูกไว้")}</li>
+        <li className="text-pretty">{t("ห้ามโอนซ้ำ และห้ามโอนหลังหมดเวลา")}</li>
+      </ul>
+      <button type="button" disabled={busy !== null} onClick={() => void run("cancel", () => cancelDepositAction(deposit.id))} className="btn btn-ghost min-h-11 w-full text-sm">
+        <X className="size-4" aria-hidden />
+        {t("ยกเลิกรายการนี้")}
+      </button>
+    </div>
   );
 }
 
@@ -584,7 +893,7 @@ function WithdrawCard({ member }: { member: Member }) {
   );
 }
 
-function BankForm() {
+function BankForm({ intro }: { intro?: string }) {
   const { t } = useI18n();
   const { busy, run } = useRun();
   const [bankCode, setBankCode] = useState("");
@@ -598,7 +907,7 @@ function BankForm() {
       }}
       className="flex flex-col gap-3"
     >
-      <p className="text-sm text-mist">{t("ผูกบัญชีธนาคารที่จะรับเงินถอน ชื่อบัญชีต้องตรงกับชื่อของคุณ ตั้งได้ครั้งเดียว")}</p>
+      <p className="text-sm text-mist">{intro ?? t("ผูกบัญชีธนาคารที่จะรับเงินถอน ชื่อบัญชีต้องตรงกับชื่อของคุณ ตั้งได้ครั้งเดียว")}</p>
       <label className="block">
         <span className="mb-1.5 block text-[0.9375rem] font-medium text-cream">{t("ธนาคาร")}</span>
         <select value={bankCode} onChange={(e) => setBankCode(e.target.value)} className="field-input">
