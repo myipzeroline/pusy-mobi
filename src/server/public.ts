@@ -11,10 +11,12 @@ import { getSettings } from "@/server/settings";
 import { memberBanks } from "@/server/rules/banks";
 import { providerOf } from "@/server/payments/providers";
 import { gatewayLogoSrc } from "@/server/gateway-deposits";
+import { parseTesters } from "@/server/payments/rules";
+import { interleave, liveNotes, mixNotes, noteText, quickness, tickerNotes } from "@/server/rules/ticker";
 
 /**
  * What every visitor sees, cached for a minute: banners, promotions, the site's contact details and
- * limits, the activity rules, and recent real wins and withdrawals. Staff edit all of it in the
+ * limits, the activity rules, the week's top winners and the live ticker. Staff edit all of it in the
  * back office; a change shows here within the cache time.
  */
 
@@ -185,41 +187,134 @@ const mask = (phone: string | null) => (phone && phone.length >= 10 ? `${phone.s
 
 export interface Win {
   id: string;
-  kind: "win" | "withdraw";
+  kind: "win";
   phone: string;
   /** satang */
   amount: number;
-  at: number;
 }
 
-/**
- * Real activity for the lobby's ticker and leaderboard: approved withdrawals and the members who won
- * most in pussy888 over the last week. Phones are masked; nothing is made up.
- */
-export async function getRecentWins(): Promise<{ ticker: Win[]; winners: Win[] }> {
+/** The members who won most in pussy888 over the last week (the leaderboard). Phones are masked; nothing is made up. */
+export async function getRecentWins(): Promise<{ winners: Win[] }> {
   "use cache";
   cacheTag("wins");
   cacheLife("minutes");
   try {
     const since = addDays(dayKey(Date.now()), -6);
-    const [withdrawals, winners] = await Promise.all([
-      q<{ id: number; amount: number; reviewed_at: number; phone: string | null }>(
-        `SELECT w.id, w.amount, w.reviewed_at, u.phone FROM withdrawals w JOIN users u ON u.id = w.user_id
-         WHERE w.status = 'approved' AND u.is_simulated = 0 ORDER BY w.reviewed_at DESC LIMIT 12`,
-      ),
-      q<{ user_id: number; won: number; phone: string | null }>(
-        `SELECT s.user_id, -SUM(s.house_win) AS won, u.phone FROM game_daily_stats s JOIN users u ON u.id = s.user_id
-         WHERE s.day_key >= ? GROUP BY s.user_id, u.phone HAVING SUM(s.house_win) < 0 ORDER BY won DESC LIMIT 10`,
-        since,
-      ),
-    ]);
-    return {
-      ticker: withdrawals.map((w) => ({ id: `w${w.id}`, kind: "withdraw", phone: mask(w.phone), amount: Number(w.amount), at: Number(w.reviewed_at) })),
-      winners: winners.map((w) => ({ id: `u${w.user_id}`, kind: "win", phone: mask(w.phone), amount: Number(w.won), at: 0 })),
-    };
+    const winners = await q<{ user_id: number; won: number; phone: string | null }>(
+      `SELECT s.user_id, -SUM(s.house_win) AS won, u.phone FROM game_daily_stats s JOIN users u ON u.id = s.user_id
+       WHERE s.day_key >= ? GROUP BY s.user_id, u.phone HAVING SUM(s.house_win) < 0 ORDER BY won DESC LIMIT 10`,
+      since,
+    );
+    return { winners: winners.map((w) => ({ id: `u${w.user_id}`, kind: "win", phone: mask(w.phone), amount: Number(w.won) })) };
   } catch (error) {
     console.error("[public] wins:", error instanceof Error ? error.message : error);
-    return { ticker: [], winners: [] };
+    return { winners: [] };
+  }
+}
+
+export type TickerItem =
+  | { id: string; kind: "note"; text: string }
+  | {
+      id: string;
+      kind: "withdraw" | "deposit" | "wheel" | "shop";
+      phone: string;
+      /** satang */
+      amount: number;
+      /** how long it took, when that was quick */
+      quick: { unit: "s" | "m"; n: number } | null;
+    };
+
+const TICKER_CAP = 18;
+const PER_KIND = 8;
+
+/** A query of the ticker; one that fails leaves its kind out instead of the whole ticker. */
+async function tickerRows<T>(label: string, run: () => Promise<T[]>): Promise<T[]> {
+  try {
+    return await run();
+  } catch (error) {
+    if ((error as { errno?: number }).errno !== 1146) console.error(`[public] ticker ${label}:`, error instanceof Error ? error.message : error);
+    return [];
+  }
+}
+
+/**
+ * The home page's ticker: real activity from the hours staff chose (paid withdrawals, QR deposits
+ * through live gateways, wheel prizes, points redeemed for credit), the kinds in turn, between the
+ * messages staff wrote (back office: ticker page). Simulated members and the gateways' test phones
+ * never show, and phones are masked. Nothing is made up.
+ */
+export async function getTicker(locale: Locale): Promise<TickerItem[]> {
+  "use cache";
+  cacheTag("wins");
+  cacheLife("minutes");
+  try {
+    const now = Date.now();
+    const s = await getSettings();
+    const t = s.ticker;
+    const since = now - t.hours * 3_600_000;
+    const notes: TickerItem[] = liveNotes(tickerNotes(t, s.site), now).map((n) => ({ id: `n-${n.id}`, kind: "note", text: noteText(n, locale) }));
+    type Row = { id: number; amount: number; phone: string | null; at: number; took: number | null };
+    const [testers, withdrawals, deposits, spins, redeemed] = await Promise.all([
+      tickerRows("testers", () => q<{ testers: string | null }>("SELECT testers FROM payment_gateways WHERE testers IS NOT NULL AND testers <> ''")),
+      t.withdraw
+        ? tickerRows("withdrawals", () =>
+            q<Row>(
+              `SELECT w.id, w.amount, u.phone, w.reviewed_at AS at, w.reviewed_at - w.created_at AS took
+               FROM withdrawals w JOIN users u ON u.id = w.user_id
+               WHERE w.status = 'approved' AND w.reviewed_at >= ? AND w.amount >= ? AND u.is_simulated = 0
+               ORDER BY w.reviewed_at DESC LIMIT 30`,
+              since,
+              t.minWithdraw,
+            ),
+          )
+        : [],
+      // From the gateway's paid callback to the credit; without one, no time is shown.
+      t.deposit
+        ? tickerRows("deposits", () =>
+            q<Row>(
+              `SELECT d.id, d.amount, u.phone, d.reviewed_at AS at,
+                 d.reviewed_at - (SELECT MIN(e.received_at) FROM payment_events e
+                   WHERE e.gateway_id = d.gateway_id AND e.kind = 'payin' AND e.txn_id = d.gateway_txn_id AND e.status = 'success') AS took
+               FROM deposits d JOIN users u ON u.id = d.user_id JOIN payment_gateways g ON g.id = d.gateway_id
+               WHERE d.method = 'gateway' AND d.status = 'approved' AND g.mode = 'live' AND d.reviewed_at >= ? AND d.amount >= ? AND u.is_simulated = 0
+               ORDER BY d.reviewed_at DESC LIMIT 30`,
+              since,
+              t.minDeposit,
+            ),
+          )
+        : [],
+      t.wheel
+        ? tickerRows("wheel", () =>
+            q<Row>(
+              `SELECT s.id, s.prize AS amount, u.phone, s.created_at AS at, NULL AS took FROM wheel_spins s JOIN users u ON u.id = s.user_id
+               WHERE s.created_at >= ? AND s.prize > 0 AND s.prize >= ? AND u.is_simulated = 0 ORDER BY s.created_at DESC LIMIT 30`,
+              since,
+              t.minReward,
+            ),
+          )
+        : [],
+      t.shop
+        ? tickerRows("shop", () =>
+            q<Row>(
+              `SELECT r.id, r.credit AS amount, u.phone, r.created_at AS at, NULL AS took FROM member_redemptions r JOIN users u ON u.id = r.user_id
+               WHERE r.created_at >= ? AND r.credit > 0 AND r.credit >= ? AND u.is_simulated = 0 ORDER BY r.created_at DESC LIMIT 30`,
+              since,
+              t.minReward,
+            ),
+          )
+        : [],
+    ]);
+    const test = new Set(testers.flatMap((r) => parseTesters(r.testers ?? "") ?? []));
+    const items = (rows: Row[], kind: "withdraw" | "deposit" | "wheel" | "shop", prefix: string): TickerItem[] =>
+      rows
+        .filter((r) => !test.has((r.phone ?? "").replace(/\D/g, "")))
+        .slice(0, PER_KIND)
+        .map((r) => ({ id: `${prefix}${r.id}`, kind, phone: mask(r.phone), amount: Number(r.amount), quick: r.took === null ? null : quickness(Number(r.took)) }));
+    const events = interleave([items(withdrawals, "withdraw", "w"), items(deposits, "deposit", "d"), items(spins, "wheel", "s"), items(redeemed, "shop", "r")], TICKER_CAP);
+    return mixNotes(events, notes);
+  } catch (error) {
+    console.error("[public] ticker:", error instanceof Error ? error.message : error);
+    return [];
   }
 }
 

@@ -506,7 +506,8 @@
   .ticker-track {
     display: flex;
     width: max-content;
-    animation: ticker 52s linear infinite;
+    /* one pass of the list; the ticker sets it from how much text it carries */
+    animation: ticker var(--ticker-pass, 52s) linear infinite;
   }
 
   .ticker:hover .ticker-track,

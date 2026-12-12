@@ -303,8 +303,15 @@ const messages: Messages = {
   "โบนัสเลื่อนระดับต้องทำยอดเล่น {x} เท่าก่อนถอน": "Level-up bonuses must be wagered {x}x before withdrawing",
   "สมัครเพื่อเริ่มสะสมยอด": "Sign up to start climbing",
   // components/home/win-ticker.tsx
-  "ได้ {amount} จาก pussy888": "won {amount} on pussy888",
   "ถอน {amount} สำเร็จ": "withdrew {amount}",
+  "ประกาศ": "Notice",
+  "{n} วินาที": "{n} sec",
+  "{n} นาที": "{n} min",
+  "ถอน {amount} สำเร็จใน {time}": "withdrew {amount} in {time}",
+  "ฝาก {amount} เครดิตเข้าใน {time}": "deposited {amount}, credited in {time}",
+  "ฝาก QR {amount} เครดิตเข้าอัตโนมัติ": "deposited {amount} by QR, credited automatically",
+  "หมุนวงล้อได้ {amount}": "won {amount} on the lucky wheel",
+  "แลกแต้มได้เครดิต {amount}": "redeemed points for {amount} credit",
   "ความเคลื่อนไหวล่าสุด": "Latest activity",
   "หยุดแถบข่าวชั่วคราว": "Pause the news ticker",
   // components/home/winners.tsx

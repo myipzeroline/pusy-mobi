@@ -3,6 +3,7 @@ import { json, q } from "@/server/db";
 import { DEFAULT_ACTIVITIES, type ActivitySettings } from "@/server/rules/activities";
 import { DEFAULT_POINT_RULE, type PointRule } from "@/server/rules/points";
 import { DEFAULT_BANK_LIST, type BankListSetting } from "@/server/rules/banks";
+import { DEFAULT_TICKER, type TickerSettings } from "@/server/rules/ticker";
 
 /**
  * The settings staff edit in the back office (/settings, /activities), read from the `settings`
@@ -69,6 +70,8 @@ const DEFAULTS = {
   install: { mode: null as "production" | "staging" | null, at: 0 },
   /** banks members may pick when linking their account, and their order (the back office's bank list) */
   banks: DEFAULT_BANK_LIST as BankListSetting,
+  /** the home page's scrolling ticker (the back office's ticker page) */
+  ticker: DEFAULT_TICKER as TickerSettings,
 };
 
 export type Settings = typeof DEFAULTS;

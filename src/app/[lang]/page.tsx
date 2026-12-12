@@ -14,7 +14,7 @@ import { Winners } from "@/components/home/winners";
 import { languageAlternates, localizePath } from "@/i18n/config";
 import { getI18n, getLocale } from "@/i18n/server";
 import { SITE } from "@/lib/site";
-import { getBanners, getLobbyGames, getRecentWins, getSiteInfo } from "@/server/public";
+import { getBanners, getLobbyGames, getRecentWins, getSiteInfo, getTicker } from "@/server/public";
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale();
@@ -23,12 +23,12 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function HomePage() {
   const { locale, t } = await getI18n();
-  const [banners, wins, games, site] = await Promise.all([getBanners(locale), getRecentWins(), getLobbyGames(locale), getSiteInfo(locale)]);
+  const [banners, wins, games, site, ticker] = await Promise.all([getBanners(locale), getRecentWins(), getLobbyGames(locale), getSiteInfo(locale), getTicker(locale)]);
   return (
     <>
       <h1 className="sr-only">{t("{name} เว็บเกม pussy888", { name: site?.brand.name ?? SITE.name })}</h1>
       <JoinOpener />
-      <WinTicker items={wins.ticker} />
+      <WinTicker items={ticker} />
       <PromoCarousel banners={banners} />
       <HeroActions />
       <SectionNav hasWinners={wins.winners.length >= 3} />
