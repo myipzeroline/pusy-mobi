@@ -1,5 +1,5 @@
 import "server-only";
-import { q, q1 } from "@/server/db";
+import { q, q1, tolerateMissingColumn } from "@/server/db";
 import { getUser } from "@/server/pussy888";
 import { checkinDay, checkinMissing, checkinSince } from "@/server/rules/activities";
 import { maskAccount } from "@/server/rules/banks";
@@ -50,6 +50,8 @@ export interface MemberState {
     payUrl: string | null;
     /** the gateway's logo (gateway deposits) */
     logo: string | null;
+    /** a bank transfer credited by itself from the bank's LINE notification (the exact amount is enough, no slip) */
+    auto: boolean;
   } | null;
   /** how this member can deposit now */
   depositOptions: DepositOptions;
@@ -93,13 +95,23 @@ type PendingRow = {
   method?: string;
   pay_url?: string | null;
   gateway_id?: number | null;
+  bank_account_id?: number | null;
 };
+
+/** Whether the account a bank deposit goes to is credited automatically from its bank's LINE notifications (migration 19). */
+const autoMatched = (accountId: number | null | undefined) =>
+  accountId
+    ? tolerateMissingColumn(
+        async () => !!(await q1("SELECT 1 FROM bank_accounts WHERE id = ? AND notify_source IS NOT NULL AND notify_mid IS NOT NULL AND archived_at IS NULL", accountId)),
+        false,
+      )
+    : Promise.resolve(false);
 
 /** The member's open deposit; before the back office's migration 17 there are no gateway columns to read. */
 function pendingOf(userId: number) {
   const where = "FROM deposits WHERE user_id = ? AND status IN ('awaiting','pending') ORDER BY id DESC LIMIT 1";
-  return q1<PendingRow>(`SELECT id, amount, expires_at, status, slip, to_bank, method, pay_url, gateway_id ${where}`, userId).catch((error: { errno?: number }) =>
-    error?.errno === 1054 ? q1<PendingRow>(`SELECT id, amount, expires_at, status, slip, to_bank ${where}`, userId) : Promise.reject(error),
+  return q1<PendingRow>(`SELECT id, amount, expires_at, status, slip, to_bank, bank_account_id, method, pay_url, gateway_id ${where}`, userId).catch((error: { errno?: number }) =>
+    error?.errno === 1054 ? q1<PendingRow>(`SELECT id, amount, expires_at, status, slip, to_bank, bank_account_id ${where}`, userId) : Promise.reject(error),
   );
 }
 
@@ -166,10 +178,11 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
       since,
     ),
   ]);
-  const [game, level, pendingLogo] = await Promise.all([
+  const [game, level, pendingLogo, pendingAuto] = await Promise.all([
     account ? liveGame(account.username, fresh) : Promise.resolve(null),
     levelOf(userId, activities.levels, Number(bets?.s ?? 0)),
     pending?.method === "gateway" && pending.gateway_id ? gatewayLogoOf(Number(pending.gateway_id)) : Promise.resolve(null),
+    pending && pending.method !== "gateway" ? autoMatched(pending.bank_account_id) : Promise.resolve(false),
   ]);
   const streak = checkinDay(lastCheckin ? { dayKey: lastCheckin.day_key, streakDay: Number(lastCheckin.streak_day) } : null, today);
   const parseBank = (s: string | null) => {
@@ -217,6 +230,7 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
           method: pending.method === "gateway" ? ("gateway" as const) : ("bank" as const),
           payUrl: pending.pay_url?.startsWith("https://") ? pending.pay_url : null,
           logo: pendingLogo,
+          auto: pendingAuto,
         }
       : null,
     depositOptions: options,

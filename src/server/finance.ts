@@ -1,6 +1,6 @@
 import "server-only";
 import { randomInt } from "node:crypto";
-import { json, q, q1, run, tx } from "@/server/db";
+import { json, q, q1, run, tolerateMissingColumn, tx } from "@/server/db";
 import { gameStep } from "@/server/pussy888";
 import { pullFromGame, pushToGame, type PullOutcome } from "@/server/game-wallet";
 import { ensureGameAccount } from "@/server/game-accounts";
@@ -101,9 +101,13 @@ export async function promotionProblem(userId: number, promotionId: number, amou
 }
 
 /**
- * Start a deposit: the member transfers the amount (plus a few satang that make it unique, so staff
- * can match the bank statement) to the website's receiving account before it expires. The tail is a
+ * Start a deposit: the member transfers the amount (plus a few satang that make it unique on the receiving
+ * account, so its bank notification can be matched to this deposit alone) before it expires. The tail is a
  * whole number of credit hundredths, so the whole deposit can go into the game.
+ *
+ * From the back office's migration 19 the amount is held (match_slot = 1) and MariaDB refuses a second held
+ * deposit asking for the same amount on the same account; the back office lets it go a while after the
+ * deposit closes, so a late notification still finds this deposit and nobody else's.
  */
 export async function createDeposit(userId: number, baseAmount: number, promotionId: number | null, now = Date.now()): Promise<{ ok: true; id: number } | Fail> {
   const { wallet: w } = await getSettings();
@@ -119,28 +123,43 @@ export async function createDeposit(userId: number, baseAmount: number, promotio
   );
   if (!bank) return fail("ยังไม่ได้ตั้งค่าบัญชีรับเงิน กรุณาติดต่อแอดมิน");
   const step = gameStep();
+  const held = await tolerateMissingColumn(async () => (await q("SELECT match_slot FROM deposits LIMIT 0"), true), false);
+  // 10 to 90 satang first (at 10 baht a credit), then up to ฿9.90 when those are all taken.
+  const tail = (wide: boolean) => randomInt(1, Math.max(2, Math.floor((wide ? 1000 : 100) / step))) * step;
   return tx(async () => {
     await run("UPDATE deposits SET status = 'expired', note = 'สร้างรายการใหม่แทน' WHERE user_id = ? AND status = 'awaiting'", userId);
-    // 10 to 90 satang first (at 10 baht a credit), then up to ฿9.90 when those are all taken.
-    let amount = baseAmount + randomInt(1, Math.max(2, Math.floor(100 / step))) * step;
     for (let tries = 0; tries < 60; tries++) {
-      if (!(await q1("SELECT 1 FROM deposits WHERE amount = ? AND status IN ('awaiting','pending')", amount))) break;
-      amount = baseAmount + randomInt(1, tries < 20 ? Math.max(2, Math.floor(100 / step)) : Math.max(2, Math.floor(1000 / step))) * step;
-    }
-    const id = (
-      await run(
-        `INSERT INTO deposits (user_id, amount, promotion_id, status, to_bank, bank_account_id, created_at, expires_at)
-         VALUES (?, ?, ?, 'awaiting', ?, ?, ?, ?)`,
-        userId,
-        amount,
-        promotionId,
-        json.str({ bank: bank.bank_code, account: bank.account_no, name: bank.account_name }),
+      const amount = baseAmount + tail(tries >= 20);
+      const taken = await q1(
+        held
+          ? "SELECT 1 FROM deposits WHERE bank_account_id = ? AND amount = ? AND (match_slot = 1 OR status IN ('awaiting','pending'))"
+          : "SELECT 1 FROM deposits WHERE bank_account_id = ? AND amount = ? AND status IN ('awaiting','pending')",
         bank.id,
-        now,
-        now + w.depositWindowMin * 60_000,
-      )
-    ).lastId;
-    return { ok: true as const, id };
+        amount,
+      );
+      if (taken) continue;
+      try {
+        const id = (
+          await run(
+            `INSERT INTO deposits (user_id, amount, promotion_id, status, to_bank, bank_account_id, created_at, expires_at${held ? ", match_slot" : ""})
+             VALUES (?, ?, ?, 'awaiting', ?, ?, ?, ?${held ? ", 1" : ""})`,
+            userId,
+            amount,
+            promotionId,
+            json.str({ bank: bank.bank_code, account: bank.account_no, name: bank.account_name }),
+            bank.id,
+            now,
+            now + w.depositWindowMin * 60_000,
+          )
+        ).lastId;
+        return { ok: true as const, id };
+      } catch (error) {
+        // Another deposit took this amount on this account a moment ago: try another one.
+        if ((error as { errno?: number }).errno === 1062) continue;
+        throw error;
+      }
+    }
+    return fail("มีรายการฝากยอดนี้รออยู่มาก กรุณาลองยอดอื่นหรือรอสักครู่");
   });
 }
 

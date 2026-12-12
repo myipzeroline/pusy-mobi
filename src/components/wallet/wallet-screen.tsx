@@ -651,9 +651,10 @@ function QrDepositForm({
  * Follow a QR payment: ask how the deposit stands every few seconds while the page is in view (and
  * at once on coming back to it). Paid: a toast and the fresh state; closed: the fresh state.
  */
-function useDepositWatch(deposit: { id: number; amount: number }, slow: boolean) {
+function useDepositWatch(deposit: { id: number; amount: number }, slow: boolean, enabled = true) {
   const { t } = useI18n();
   useEffect(() => {
+    if (!enabled) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
@@ -686,7 +687,7 @@ function useDepositWatch(deposit: { id: number; amount: number }, slow: boolean)
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [deposit.id, deposit.amount, slow, t]);
+  }, [deposit.id, deposit.amount, slow, enabled, t]);
 }
 
 /** A QR deposit waiting for payment on the gateway's page. */
@@ -770,6 +771,9 @@ function PendingDeposit({
   const left = now === null ? null : Math.max(0, Math.round(deposit.expiresAt / 1000 - now));
   const [file, setFile] = useState<File | null>(null);
   const inputId = useId();
+  // Accounts read from the bank's LINE notifications credit the transfer by themselves: watch for it.
+  useDepositWatch(deposit, false, deposit.auto && deposit.status === "awaiting" && left !== 0);
+  const [help, setHelp] = useState(false);
 
   async function copy(text: string, what: string) {
     try {
@@ -796,7 +800,9 @@ function PendingDeposit({
     return (
       <div className="flex flex-col gap-3">
         <p role="status" className="rounded-2xl bg-velvet-950 p-3 text-sm text-mist">
-          {t("รายการฝาก ฿{amount} หมดเวลาโอนแล้ว ถ้าโอนไปแล้วกรุณาติดต่อแอดมินพร้อมสลิป", { amount: baht(deposit.amount) })}
+          {deposit.auto
+            ? t("รายการฝาก ฿{amount} หมดเวลาโอนแล้ว ถ้าโอนไปแล้วไม่เกิน 30 นาที ระบบยังเติมเครดิตให้เอง หรือติดต่อแอดมินพร้อมสลิป", { amount: baht(deposit.amount) })
+            : t("รายการฝาก ฿{amount} หมดเวลาโอนแล้ว ถ้าโอนไปแล้วกรุณาติดต่อแอดมินพร้อมสลิป", { amount: baht(deposit.amount) })}
         </p>
         <button type="button" disabled={busy !== null} onClick={() => void run("cancel", () => cancelDepositAction(deposit.id))} className="btn btn-lg btn-gold w-full">
           {busy === "cancel" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <ArrowDownToLine className="size-5" aria-hidden />}
@@ -809,9 +815,56 @@ function PendingDeposit({
   const bank = deposit.bank;
   const amountText = (deposit.amount / 100).toFixed(2);
   const needSlip = !!site?.wallet.slipRequired && !deposit.hasSlip;
+  // Upload the slip, then tell the staff: the way for accounts staff check by hand, and the fallback for automatic ones.
+  const slipSection = (
+    <>
+        <div className="flex flex-col gap-2">
+          <label htmlFor={inputId} className="btn btn-outline min-h-11 w-full cursor-pointer text-sm">
+            <ImageUp className="size-4" aria-hidden />
+            {deposit.hasSlip ? t("เปลี่ยนรูปสลิป") : file ? file.name : t("เลือกรูปสลิปการโอน")}
+          </label>
+          <input id={inputId} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          {file ? (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => {
+                const form = new FormData();
+                form.set("depositId", String(deposit.id));
+                form.set("slip", file);
+                void run("slip", () => uploadSlipAction(form), () => setFile(null));
+              }}
+              className="btn btn-gold min-h-11 w-full text-sm"
+            >
+              {busy === "slip" ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <ImageUp className="size-4" aria-hidden />}
+              {t("อัปโหลดสลิป")}
+            </button>
+          ) : null}
+          {deposit.hasSlip ? (
+            <p className="flex items-center gap-1.5 text-sm text-jade">
+              <Check className="size-4" aria-hidden />
+              {t("แนบสลิปแล้ว")}
+            </p>
+          ) : null}
+        </div>
+
+        <button
+          type="button"
+          disabled={busy !== null || needSlip}
+          onClick={() => void run("confirm", () => confirmDepositAction(deposit.id))}
+          className="btn btn-lg btn-ruby gloss w-full"
+        >
+          {busy === "confirm" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Check className="size-5" aria-hidden />}
+          {t("ฉันโอนแล้ว แจ้งเจ้าหน้าที่")}
+        </button>
+        {needSlip ? <p className="-mt-1 text-center text-xs text-dust">{t("แนบสลิปการโอนก่อนกดยืนยัน")}</p> : null}
+    </>
+  );
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-mist">{t("โอนยอดนี้ให้ตรงทุกสตางค์ เพื่อให้ตรวจสอบได้เร็ว")}</p>
+      <p className="text-sm text-mist">
+        {deposit.auto ? t("โอนยอดนี้ให้ตรงทุกสตางค์ ระบบเติมเครดิตให้อัตโนมัติ ไม่ต้องแนบสลิป") : t("โอนยอดนี้ให้ตรงทุกสตางค์ เพื่อให้ตรวจสอบได้เร็ว")}
+      </p>
       <div className="flex items-center justify-between gap-2 rounded-2xl bg-velvet-950 py-2 pr-1 pl-4">
         <span className="font-display text-[1.75rem] font-bold text-gold-300 tabular-nums">฿{baht(deposit.amount)}</span>
         <button type="button" onClick={() => copy(amountText, "ยอดเงิน")} className="btn btn-ghost min-h-11 text-sm">
@@ -847,46 +900,23 @@ function PendingDeposit({
         <p className={cx("text-sm", left < 120 ? "text-coral" : "text-mist")}>{t("โอนภายใน {time}", { time: formatCountdown(left) })}</p>
       ) : null}
 
-      <div className="flex flex-col gap-2">
-        <label htmlFor={inputId} className="btn btn-outline min-h-11 w-full cursor-pointer text-sm">
-          <ImageUp className="size-4" aria-hidden />
-          {deposit.hasSlip ? t("เปลี่ยนรูปสลิป") : file ? file.name : t("เลือกรูปสลิปการโอน")}
-        </label>
-        <input id={inputId} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-        {file ? (
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => {
-              const form = new FormData();
-              form.set("depositId", String(deposit.id));
-              form.set("slip", file);
-              void run("slip", () => uploadSlipAction(form), () => setFile(null));
-            }}
-            className="btn btn-gold min-h-11 w-full text-sm"
-          >
-            {busy === "slip" ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <ImageUp className="size-4" aria-hidden />}
-            {t("อัปโหลดสลิป")}
-          </button>
-        ) : null}
-        {deposit.hasSlip ? (
-          <p className="flex items-center gap-1.5 text-sm text-jade">
-            <Check className="size-4" aria-hidden />
-            {t("แนบสลิปแล้ว")}
+      {deposit.auto ? (
+        <>
+          <p role="status" className="flex items-center gap-2.5 rounded-2xl bg-velvet-950 p-3 text-sm text-mist">
+            <LoaderCircle className="size-4 shrink-0 animate-spin text-gold-400" aria-hidden />
+            {t("รอเงินเข้า เครดิตจะเข้าเองภายในไม่กี่วินาทีหลังโอน")}
           </p>
-        ) : null}
-      </div>
-
-      <button
-        type="button"
-        disabled={busy !== null || needSlip}
-        onClick={() => void run("confirm", () => confirmDepositAction(deposit.id))}
-        className="btn btn-lg btn-ruby gloss w-full"
-      >
-        {busy === "confirm" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Check className="size-5" aria-hidden />}
-        {t("ฉันโอนแล้ว แจ้งเจ้าหน้าที่")}
-      </button>
-      {needSlip ? <p className="-mt-1 text-center text-xs text-dust">{t("แนบสลิปการโอนก่อนกดยืนยัน")}</p> : null}
+          {help ? (
+            slipSection
+          ) : (
+            <button type="button" onClick={() => setHelp(true)} className="btn btn-ghost min-h-11 w-full text-sm">
+              {t("โอนแล้วแต่เครดิตไม่เข้า? แนบสลิปให้เจ้าหน้าที่ตรวจ")}
+            </button>
+          )}
+        </>
+      ) : (
+        slipSection
+      )}
       <button type="button" disabled={busy !== null} onClick={() => void run("cancel", () => cancelDepositAction(deposit.id))} className="btn btn-ghost min-h-11 w-full text-sm">
         <X className="size-4" aria-hidden />
         {t("ยกเลิกรายการนี้")}
