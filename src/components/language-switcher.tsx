@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronRight, Languages } from "lucide-react";
+import { Check, Languages } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useId } from "react";
 import { useI18n } from "@/i18n/client";
@@ -35,25 +35,6 @@ export function LanguageButton() {
     >
       <Languages className="size-4 text-gold-300" aria-hidden />
       {LOCALE_INFO[locale].code}
-    </button>
-  );
-}
-
-/** Footer row that opens the same sheet, laid out like the other footer rows. */
-export function LanguageRow() {
-  const { locale, t } = useI18n();
-  const { openLanguage } = useUI();
-  return (
-    <button
-      type="button"
-      onClick={openLanguage}
-      className="flex min-h-12 w-full items-center justify-between gap-3 text-left transition-colors hover:text-cream"
-    >
-      <span>{t("ภาษา")}</span>
-      <span className="flex items-center gap-1 text-cream" lang={locale}>
-        {LOCALE_INFO[locale].native}
-        <ChevronRight className="size-4 text-dust" aria-hidden />
-      </span>
     </button>
   );
 }
