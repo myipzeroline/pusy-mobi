@@ -15,6 +15,7 @@ import { checkinAction } from "@/server/actions";
 import { DEFAULT_ACTIVITIES } from "@/server/rules/activities";
 import { Emoji } from "../emoji";
 import { SectionHeading } from "../section-heading";
+import { useActivityRules } from "./activity-rules";
 
 type TileState = "claimed" | "today" | "locked";
 
@@ -39,6 +40,7 @@ export function DailyCheckin() {
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [popped, setPopped] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
+  const rulesSheet = useActivityRules("checkin");
 
   // The back office's defaults stand in when the settings could not be read.
   const rules = site?.checkin ?? DEFAULT_ACTIVITIES.checkin;
@@ -84,10 +86,13 @@ export function DailyCheckin() {
         emoji="spiral-calendar"
         art={objCalendar}
         aside={
-          <span className="text-sm text-mist">
-            {member
-              ? rich("ต่อเนื่อง {days} วัน", { days: <strong className="font-semibold text-gold-300 tabular-nums">{claimedCount}</strong> })
-              : t("สมาชิกรับแต้มฟรีทุกวัน")}
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            <span className="text-sm text-mist">
+              {member
+                ? rich("ต่อเนื่อง {days} วัน", { days: <strong className="font-semibold text-gold-300 tabular-nums">{claimedCount}</strong> })
+                : t("สมาชิกรับแต้มฟรีทุกวัน")}
+            </span>
+            {rulesSheet.button}
           </span>
         }
       >
@@ -162,6 +167,7 @@ export function DailyCheckin() {
           {t("เช็คอินได้เมื่อมียอดฝากรวมอย่างน้อย ฿{amount} ใน {days} วันล่าสุด", { amount: formatMoney(rules.minDeposit / 100, 0), days: rules.withinDays })}
         </p>
       ) : null}
+      {rulesSheet.sheet}
     </section>
   );
 }

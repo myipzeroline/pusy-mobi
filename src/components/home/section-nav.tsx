@@ -61,7 +61,7 @@ export function SectionNav({ hasWinners = true }: { hasWinners?: boolean }) {
   return (
     <nav
       aria-label={t("ทางลัดในหน้านี้")}
-      className="sticky top-14 z-(--z-sticky) mt-5 border-b border-velvet-800 bg-velvet-950"
+      className="sticky top-16 z-(--z-sticky) mt-5 border-b border-velvet-800 bg-velvet-950"
     >
       <ul ref={listRef} className="no-scrollbar flex gap-2 overflow-x-auto px-4 py-2">
         {SECTION_LINKS.filter((link) => (hasWinners || link.id !== "winners") && (hasShop || link.id !== "shop") && (hasVip || link.id !== "vip")).map((link) => {

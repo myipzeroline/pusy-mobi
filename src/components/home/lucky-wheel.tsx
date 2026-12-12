@@ -16,6 +16,7 @@ import { DEFAULT_ACTIVITIES } from "@/server/rules/activities";
 import { Emoji } from "../emoji";
 import { Mascot, preloadHostMood, type MascotMood } from "../mascot";
 import { SectionHeading } from "../section-heading";
+import { useActivityRules } from "./activity-rules";
 
 /** The showman cat hosts the wheel: smiles while waiting, holds his breath on the spin, reacts to the result. */
 const HOST_MOODS: readonly MascotMood[] = ["happy", "wow", "love", "joy", "sad"];
@@ -76,6 +77,7 @@ export function LuckyWheel() {
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
+  const rulesSheet = useActivityRules("wheel");
 
   const wheel = site?.wheel ?? FALLBACK_WHEEL;
   if (wheel.prizes.length < 2) return null;
@@ -150,7 +152,12 @@ export function LuckyWheel() {
         emoji="ferris-wheel"
         art={objWheel}
         className="border-t-0"
-        aside={<span className="text-sm text-mist">{t("ครั้งละ {n} แต้ม", { n: wheel.cost })}</span>}
+        aside={
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            <span className="text-sm text-mist">{t("ครั้งละ {n} แต้ม", { n: wheel.cost })}</span>
+            {rulesSheet.button}
+          </span>
+        }
       >
         {t("กงล้อนำโชค")}
       </SectionHeading>
@@ -281,8 +288,9 @@ export function LuckyWheel() {
               </div>
             ) : null}
             <span className="glow-pulse relative block rounded-2xl">
-              <button type="button" onClick={spin} disabled={member ? !open || short > 0 || spinsLeft === 0 : false} className="btn btn-lg btn-gold w-full">
-                {!member ? t("เข้าสู่ระบบเพื่อหมุน") : !open ? t("กงล้อปิดอยู่ชั่วคราว") : t("หมุน ใช้ {n} แต้ม", { n: wheel.cost })}
+              {/* Guests see the same button; pressing it opens the login sheet (see spin). */}
+              <button type="button" onClick={spin} disabled={!open || (member !== null && (short > 0 || spinsLeft === 0))} className="btn btn-lg btn-gold w-full">
+                {open ? t("หมุน ใช้ {n} แต้ม", { n: wheel.cost }) : t("กงล้อปิดอยู่ชั่วคราว")}
               </button>
             </span>
             <p className="mt-3 text-sm text-mist">
@@ -300,6 +308,7 @@ export function LuckyWheel() {
           </>
         )}
       </div>
+      {rulesSheet.sheet}
     </section>
   );
 }

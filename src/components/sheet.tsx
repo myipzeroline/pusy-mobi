@@ -15,13 +15,18 @@ type SheetProps = {
   /** Painted scene across the top of the sheet; the title settles onto its faded lower edge */
   art?: StaticImageData;
   artPosition?: string;
+  /**
+   * A centred banner (the logo) standing on the art's faded lower edge, like a game's title screen.
+   * The title then sits centred under it and the close button moves up onto the art.
+   */
+  hero?: ReactNode;
 };
 
 /**
  * Bottom sheet built on the native <dialog>: focus trap, Escape to close and
  * top-layer stacking come from the browser.
  */
-export function Sheet({ open, onClose, title, titleId, children, art, artPosition }: SheetProps) {
+export function Sheet({ open, onClose, title, titleId, children, art, artPosition, hero }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const { t } = useI18n();
 
@@ -59,7 +64,7 @@ export function Sheet({ open, onClose, title, titleId, children, art, artPositio
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="sheet-scroll">
+      <div className={cx("sheet-scroll", hero ? "relative" : null)}>
         {art ? (
           <div className="sheet-art" style={{ aspectRatio: `${art.width} / ${art.height}` }}>
             <Image
@@ -77,22 +82,41 @@ export function Sheet({ open, onClose, title, titleId, children, art, artPositio
         ) : (
           <div className={cx(handle, "mt-2.5 mb-1 bg-velvet-700")} aria-hidden />
         )}
-        <div className={cx("flex items-center justify-between gap-3 pb-3", art && "sheet-art-title")}>
-          <h2 id={titleId} className="font-display text-[1.3125rem] leading-tight text-cream">
-            {title}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className={cx(
-              "-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-mist transition-colors hover:bg-velvet-800 hover:text-cream",
-              art && "bg-velvet-950/60 text-cream",
-            )}
-            aria-label={t("ปิด")}
-          >
-            <X className="size-5" aria-hidden />
-          </button>
-        </div>
+        {hero ? (
+          <>
+            <button
+              type="button"
+              onClick={onClose}
+              className="absolute top-3 right-3 z-10 grid size-11 place-items-center rounded-full bg-velvet-950/60 text-cream transition-colors hover:bg-velvet-950/80"
+              aria-label={t("ปิด")}
+            >
+              <X className="size-5" aria-hidden />
+            </button>
+            <div className={cx("sheet-hero", !art && "mt-4")}>
+              {hero}
+              <h2 id={titleId} className="mt-1 font-display text-[1.125rem] leading-snug text-balance text-cream">
+                {title}
+              </h2>
+            </div>
+          </>
+        ) : (
+          <div className={cx("flex items-center justify-between gap-3 pb-3", art && "sheet-art-title")}>
+            <h2 id={titleId} className="font-display text-[1.3125rem] leading-tight text-cream">
+              {title}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className={cx(
+                "-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-mist transition-colors hover:bg-velvet-800 hover:text-cream",
+                art && "bg-velvet-950/60 text-cream",
+              )}
+              aria-label={t("ปิด")}
+            >
+              <X className="size-5" aria-hidden />
+            </button>
+          </div>
+        )}
         {children}
       </div>
     </dialog>

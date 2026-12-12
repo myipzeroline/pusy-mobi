@@ -29,7 +29,7 @@ export function SiteFooter() {
         <Image src={sceneSkyline} alt="" fill sizes="(min-width: 30rem) 34rem, 140vw" placeholder="blur" draggable={false} className="object-cover" />
       </div>
       <p className="wordmark text-[1.375rem]">
-        <BrandMark logoClassName="h-9" />
+        <BrandMark logoClassName="h-20" />
       </p>
       <p className="mt-2 max-w-[36ch]">
         {site?.brand.tagline ?? t("เว็บเกม pussy888 สมัครด้วยเบอร์มือถือ ฝาก-ถอนอัตโนมัติ มีแอดมินดูแลตลอด 24 ชั่วโมง")}

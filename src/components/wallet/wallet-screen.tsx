@@ -1,7 +1,22 @@
 "use client";
 
-import { ArrowDownToLine, ArrowUpFromLine, Check, Copy, Gift, History, ImageUp, KeyRound, Landmark, LoaderCircle, Ticket, X } from "lucide-react";
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Check,
+  Copy,
+  Gift,
+  History,
+  ImageUp,
+  KeyRound,
+  Landmark,
+  LoaderCircle,
+  Ticket,
+  UserRound,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { GameAccountCard } from "@/components/game-account";
 import { Emoji } from "@/components/emoji";
@@ -12,6 +27,7 @@ import { useSiteInfo } from "@/lib/site-info";
 import { refreshMember, setMember, totalBalance, useAppState, type Member } from "@/lib/store";
 import { useClockSeconds } from "@/lib/time";
 import { useUI } from "@/lib/ui";
+import { WALLET_TABS, isWalletTab, onWalletTab, type WalletTab } from "@/lib/wallet-tabs";
 import {
   cancelDepositAction,
   changePasswordAction,
@@ -76,18 +92,90 @@ function Card({ id, icon, title, children, className }: { id?: string; icon: Rea
   );
 }
 
+/** A tab's content on the velvet board; the tab itself names it. */
+function Panel({ children }: { children: ReactNode }) {
+  return <div className="rounded-3xl border border-velvet-700 bg-velvet-900 p-4">{children}</div>;
+}
+
+const TAB_INFO: Record<WalletTab, { label: string; Icon: LucideIcon }> = {
+  deposit: { label: "ฝากเงิน", Icon: ArrowDownToLine },
+  withdraw: { label: "ถอนเงิน", Icon: ArrowUpFromLine },
+  rewards: { label: "รางวัล", Icon: Gift },
+  history: { label: "ประวัติ", Icon: History },
+  account: { label: "บัญชี", Icon: UserRound },
+};
+
+/** The tab the address asks for (/wallet#withdraw), else Deposit. */
+function tabFromAddress(): WalletTab {
+  const hash = decodeURIComponent(window.location.hash.slice(1));
+  return isWalletTab(hash) ? hash : "deposit";
+}
+
+/** Header height (h-16): the tabs stick right under it. */
+const HEADER_PX = 64;
+
+/**
+ * From deep in a long tab, scroll back so the tabs sit under the header and the new tab starts at its
+ * top. `anchor` marks where the tabs rest before they stick (the sticky bar itself always reads 64).
+ */
+function raiseTabs(anchor: HTMLElement | null) {
+  if (anchor && anchor.getBoundingClientRect().top < HEADER_PX) anchor.scrollIntoView({ block: "start" });
+}
+
+/**
+ * Deposit, withdraw, rewards, history and the member's account, one tab at a time under a short balance,
+ * so nothing needs scrolling past. The tabs stay under the header while a long one scrolls.
+ */
 export function WalletScreen({ promotions }: { promotions: Promotion[] }) {
   const { member, loaded } = useAppState();
   const { openAuth } = useUI();
   const { t } = useI18n();
-  const ready = loaded && member !== null;
+  const baseId = useId();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  // The tabs are drawn only in the browser (once the member loads), so the address can choose one.
+  const [tab, setTab] = useState<WalletTab>(() => (typeof window === "undefined" ? "deposit" : tabFromAddress()));
 
-  // The cards appear only once the member is known, after the browser looked for #deposit / #withdraw.
+  function select(next: WalletTab) {
+    setTab(next);
+    raiseTabs(anchorRef.current);
+    // Keep the address in step without a new history entry, so a refresh or a shared link opens the same tab.
+    const url = new URL(window.location.href);
+    url.hash = next === "deposit" ? "" : next;
+    window.history.replaceState(null, "", url);
+  }
+
+  // The account sheet's Deposit / Withdraw while this page is open, and hash changes from Back/Forward.
   useEffect(() => {
-    if (!ready) return;
-    const id = decodeURIComponent(window.location.hash.slice(1));
-    if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
-  }, [ready]);
+    const off = onWalletTab((next) => {
+      setTab(next);
+      raiseTabs(anchorRef.current);
+    });
+    const onHash = () => setTab(tabFromAddress());
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      off();
+      window.removeEventListener("hashchange", onHash);
+    };
+  }, []);
+
+  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const count = WALLET_TABS.length;
+    const next =
+      event.key === "ArrowRight"
+        ? (index + 1) % count
+        : event.key === "ArrowLeft"
+          ? (index - 1 + count) % count
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? count - 1
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    select(WALLET_TABS[next]);
+    tabRefs.current[next]?.focus();
+  }
 
   if (!loaded) {
     return (
@@ -116,16 +204,71 @@ export function WalletScreen({ promotions }: { promotions: Promotion[] }) {
     );
   }
 
+  // A dot on a tab that is waiting on the member, spelled out for screen readers.
+  const waiting: Partial<Record<WalletTab, string>> = {};
+  if (member.pendingDeposit) waiting.deposit = t("มีรายการฝากค้างอยู่");
+  if (member.cashback >= 100 || member.affiliate >= 100) waiting.rewards = t("มีรางวัลให้รับ");
+
+  const panel = (id: WalletTab, content: ReactNode) => (
+    // No display classes here: they would override the hidden attribute.
+    <div role="tabpanel" id={`${baseId}-panel-${id}`} aria-labelledby={`${baseId}-tab-${id}`} hidden={tab !== id}>
+      {content}
+    </div>
+  );
+
   return (
     <div className="flex flex-col gap-4 px-4 pt-4 pb-6">
       <h1 className="sr-only">{t("ฝาก-ถอน")}</h1>
       <BalanceCard member={member} />
-      <GameAccountCard />
-      <DepositCard member={member} promotions={promotions} />
-      <WithdrawCard member={member} />
-      <RewardsCard member={member} />
-      <HistoryCard />
-      <PasswordCard />
+
+      {/* Where the tabs rest before they stick; -mb-4 cancels the column gap it would add */}
+      <div ref={anchorRef} aria-hidden className="-mb-4 scroll-mt-16" />
+      <div className="sticky top-16 z-(--z-sticky) -mx-4 bg-velvet-950 px-4 py-2">
+        <div role="tablist" aria-label={t("เมนูฝาก-ถอน")} className="grid grid-cols-5 gap-1 rounded-2xl border border-velvet-700 bg-velvet-900 p-1">
+          {WALLET_TABS.map((id, i) => {
+            const { label, Icon } = TAB_INFO[id];
+            const selected = tab === id;
+            return (
+              <button
+                key={id}
+                ref={(el) => {
+                  tabRefs.current[i] = el;
+                }}
+                type="button"
+                role="tab"
+                id={`${baseId}-tab-${id}`}
+                aria-selected={selected}
+                aria-controls={`${baseId}-panel-${id}`}
+                tabIndex={selected ? 0 : -1}
+                onKeyDown={(event) => onTabKeyDown(event, i)}
+                onClick={() => select(id)}
+                className="game-tab relative flex min-h-[3.75rem] flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-[0.75rem] leading-tight font-semibold"
+              >
+                <Icon className="size-5" aria-hidden />
+                <span className="text-balance">{t(label)}</span>
+                {waiting[id] ? (
+                  <>
+                    <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-gold-400 shadow-[0_0_0_2px_var(--color-velvet-900)]" aria-hidden />
+                    <span className="sr-only">{waiting[id]}</span>
+                  </>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {panel("deposit", <DepositCard member={member} promotions={promotions} />)}
+      {panel("withdraw", <WithdrawCard member={member} />)}
+      {panel("rewards", <RewardsCard member={member} />)}
+      {panel("history", <HistoryCard />)}
+      {panel(
+        "account",
+        <div className="flex flex-col gap-4">
+          <GameAccountCard />
+          <PasswordCard />
+        </div>,
+      )}
     </div>
   );
 }
@@ -147,25 +290,7 @@ function BalanceCard({ member }: { member: Member }) {
       {member.siteBalance > 0 ? (
         <p className="mt-1 text-xs text-gold-300">{t("กำลังเติมเข้าเกม ฿{amount}", { amount: baht(member.siteBalance) })}</p>
       ) : null}
-      <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-velvet-700 pt-3 text-center text-sm">
-        <div>
-          <dt className="text-xs text-dust">{t("แต้มสะสม")}</dt>
-          <dd className="mt-0.5 font-semibold text-gold-300 tabular-nums">{member.points.toLocaleString("en-US")}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-dust">{t("คืนยอดเสีย")}</dt>
-          <dd className="mt-0.5 font-semibold text-cream tabular-nums">฿{baht(member.cashback)}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-dust">{t("ค่าแนะนำ")}</dt>
-          <dd className="mt-0.5 font-semibold text-cream tabular-nums">฿{baht(member.affiliate)}</dd>
-        </div>
-      </dl>
-      {member.turnoverRequired > 0 ? (
-        <p className="mt-3 rounded-xl bg-velvet-950/70 px-3 py-2 text-xs text-mist">
-          {t("ต้องทำยอดเล่นอีก ฿{amount} จากโบนัสก่อนถอนเงิน (อัปเดตจากรายงานเกมทุก 10 นาที)", { amount: baht(member.turnoverRequired) })}
-        </p>
-      ) : null}
+      {/* Points, cashback and referral earnings live on the Rewards tab; the turnover still owed, on Withdraw */}
     </section>
   );
 }
@@ -199,7 +324,7 @@ function DepositCard({ member, promotions }: { member: Member; promotions: Promo
   }
 
   return (
-    <Card id="deposit" icon={<ArrowDownToLine className="size-5" aria-hidden />} title={t("ฝากเงิน")}>
+    <Panel>
       {pending ? (
         <PendingDeposit deposit={pending} busy={busy} run={run} />
       ) : (
@@ -253,7 +378,7 @@ function DepositCard({ member, promotions }: { member: Member; promotions: Promo
           </p>
         </form>
       )}
-    </Card>
+    </Panel>
   );
 }
 
@@ -414,7 +539,13 @@ function WithdrawCard({ member }: { member: Member }) {
   }
 
   return (
-    <Card id="withdraw" icon={<ArrowUpFromLine className="size-5" aria-hidden />} title={t("ถอนเงิน")}>
+    <Panel>
+      {member.turnoverRequired > 0 ? (
+        // Why a withdrawal may be refused, where the member is about to ask for one
+        <p className="mb-3 rounded-2xl border border-gold-700 bg-velvet-950 px-3 py-2.5 text-sm leading-relaxed text-mist">
+          {t("ต้องทำยอดเล่นอีก ฿{amount} จากโบนัสก่อนถอนเงิน (อัปเดตจากรายงานเกมทุก 10 นาที)", { amount: baht(member.turnoverRequired) })}
+        </p>
+      ) : null}
       {member.bank ? (
         <form onSubmit={submit} className="flex flex-col gap-3">
           <div className="flex items-center gap-3 rounded-2xl bg-velvet-950 p-3 text-sm">
@@ -449,7 +580,7 @@ function WithdrawCard({ member }: { member: Member }) {
       ) : (
         <BankForm />
       )}
-    </Card>
+    </Panel>
   );
 }
 
@@ -506,7 +637,11 @@ function RewardsCard({ member }: { member: Member }) {
   const { busy, run } = useRun();
   const [code, setCode] = useState("");
   return (
-    <Card id="rewards" icon={<Gift className="size-5" aria-hidden />} title={t("รางวัลและคูปอง")}>
+    <Panel>
+      <p className="mb-3 flex items-center justify-between rounded-2xl bg-velvet-950 px-3 py-2.5 text-sm">
+        <span className="text-mist">{t("แต้มสะสม")}</span>
+        <span className="font-semibold text-gold-300 tabular-nums">{member.points.toLocaleString("en-US")}</span>
+      </p>
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-2xl bg-velvet-950 p-3">
           <p className="text-xs text-dust">{t("คืนยอดเสียรายสัปดาห์")}</p>
@@ -544,7 +679,7 @@ function RewardsCard({ member }: { member: Member }) {
           {t("ใช้คูปอง")}
         </button>
       </form>
-    </Card>
+    </Panel>
   );
 }
 
@@ -583,7 +718,7 @@ function HistoryCard() {
 
   const date = new Intl.DateTimeFormat(locale === "th" ? "th-TH" : locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return (
-    <Card id="history" icon={<History className="size-5" aria-hidden />} title={t("ประวัติรายการ")}>
+    <Panel>
       {rows === null ? (
         <div className="h-24 rounded-2xl bg-velvet-950" aria-busy="true" />
       ) : rows.length === 0 ? (
@@ -606,7 +741,7 @@ function HistoryCard() {
           ))}
         </ul>
       )}
-    </Card>
+    </Panel>
   );
 }
 

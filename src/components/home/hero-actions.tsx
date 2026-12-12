@@ -28,16 +28,15 @@ export function HeroActions() {
 
   return (
     <div className="px-4 pt-3">
-      <div className="grid grid-cols-2 gap-3">
-        <button type="button" onClick={() => openAuth("register")} className="btn btn-lg btn-ruby gloss">
-          {t("สมัครสมาชิก")}
-        </button>
-        <button type="button" onClick={() => openAuth("login")} className="btn btn-lg btn-outline">
-          {t("เข้าสู่ระบบ")}
-        </button>
-      </div>
+      {/* The page's one sign-up button. Logging in stays a quiet line here and a button in the header. */}
+      <button type="button" onClick={() => openAuth("register")} className="btn btn-lg btn-ruby gloss w-full">
+        {t("สมัครสมาชิก")}
+      </button>
+      <button type="button" onClick={() => openAuth("login")} className="mx-auto mt-1 block min-h-11 text-sm text-mist hover:text-cream">
+        {t("มีบัญชีแล้ว?")} <span className="font-semibold text-gold-300">{t("เข้าสู่ระบบ")}</span>
+      </button>
       {/* Items never break mid-word; longer languages wrap the row instead */}
-      <ul className="mt-3 flex flex-wrap items-center justify-evenly gap-x-3 gap-y-1 text-[0.8125rem] text-mist">
+      <ul className="mt-1 flex flex-wrap items-center justify-evenly gap-x-3 gap-y-1 text-[0.8125rem] text-mist">
         {TRUST.map(({ Icon, label }) => (
           <li key={label} className="flex items-center gap-1.5 whitespace-nowrap">
             <Icon className="size-4 text-gold-500" aria-hidden />

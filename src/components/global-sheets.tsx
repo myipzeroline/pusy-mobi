@@ -1,6 +1,22 @@
 "use client";
 
-import { ArrowDownToLine, ArrowUpFromLine, CircleAlert, Copy, Eye, EyeOff, LoaderCircle, LogOut, MessageCircle } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Check,
+  CircleAlert,
+  Copy,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  LockKeyhole,
+  LogIn,
+  LogOut,
+  MessageCircle,
+  Smartphone,
+  Ticket,
+  UserPlus,
+} from "lucide-react";
 import Link from "next/link";
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -12,7 +28,9 @@ import { SITE } from "@/lib/site";
 import { lineChatUrl, useSiteInfo } from "@/lib/site-info";
 import { setMember, totalBalance, useAppState } from "@/lib/store";
 import { useUI, type AuthMode } from "@/lib/ui";
+import { showWalletTab } from "@/lib/wallet-tabs";
 import { loginAction, logoutAction, registerAction } from "@/server/actions";
+import { BrandMark } from "./brand-mark";
 import { Emoji } from "./emoji";
 import { GameAccountCard } from "./game-account";
 import { LanguageSheet } from "./language-switcher";
@@ -33,10 +51,13 @@ export function GlobalSheets() {
 
 /* ---------------------------------------------------------------- Auth */
 
-const MODES: Array<{ id: AuthMode; label: string }> = [
-  { id: "login", label: "เข้าสู่ระบบ" },
-  { id: "register", label: "สมัครสมาชิก" },
+const MODES: Array<{ id: AuthMode; label: string; Icon: typeof LogIn }> = [
+  { id: "login", label: "เข้าสู่ระบบ", Icon: LogIn },
+  { id: "register", label: "สมัครสมาชิก", Icon: UserPlus },
 ];
+
+/** The gold glyph at the start of a sign-in field */
+const FIELD_ICON = "pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-gold-500";
 
 function AuthSheet() {
   const { sheet, authMode, authSession, setAuthMode, closeSheet, openContact } = useUI();
@@ -58,12 +79,19 @@ function AuthSheet() {
       open={sheet === "auth"}
       onClose={closeSheet}
       titleId={titleId}
-      title={t("ยินดีต้อนรับสู่ pussykh")}
+      title={authMode === "register" ? t("สมัครฟรี รับยูสเข้าเล่นทันที") : t("ยินดีต้อนรับกลับมา เข้าเล่นต่อได้เลย")}
       art={sceneWelcome}
+      // The game's title screen: the logo standing under the crown
+      hero={
+        <span className="drop-shadow-[0_0.5rem_0.75rem_oklch(0.06_0.02_18/0.7)]">
+          <BrandMark logoClassName="h-24" eager />
+        </span>
+      }
     >
-      <div role="tablist" aria-label={t("เลือกการเข้าใช้งาน")} className="grid grid-cols-2 gap-1 rounded-2xl bg-velvet-950 p-1">
+      <div role="tablist" aria-label={t("เลือกการเข้าใช้งาน")} className="grid grid-cols-2 gap-1.5 rounded-2xl border border-velvet-700 bg-velvet-950 p-1.5">
         {MODES.map((mode, i) => {
           const selected = authMode === mode.id;
+          const { Icon } = mode;
           return (
             <button
               key={mode.id}
@@ -78,11 +106,10 @@ function AuthSheet() {
               tabIndex={selected ? 0 : -1}
               onKeyDown={(event) => onTabKeyDown(event, i)}
               onClick={() => setAuthMode(mode.id)}
-              className={cx(
-                "min-h-11 rounded-xl text-[0.9375rem] font-semibold transition-colors",
-                selected ? "bg-velvet-800 text-gold-300 shadow-[inset_0_0_0_1px_var(--color-gold-700)]" : "text-mist hover:text-cream",
-              )}
+              // Drawn as the lobby's game button when chosen (.game-tab, from aria-selected)
+              className="game-tab flex min-h-12 items-center justify-center gap-2 rounded-xl font-display text-base font-semibold"
             >
+              <Icon className="size-[1.125rem]" aria-hidden />
               {t(mode.label)}
             </button>
           );
@@ -179,21 +206,24 @@ function AuthForm({
     <form noValidate onSubmit={onSubmit}>
       <fieldset disabled={pending} className="flex flex-col gap-4">
         <Field id={ids.phone} label={t("เบอร์มือถือ")} error={errorFor("phone")}>
-          <input
-            id={ids.phone}
-            name="phone"
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel-national"
-            maxLength={10}
-            placeholder="0812345678"
-            value={values.phone}
-            onChange={(e) => setValues((v) => ({ ...v, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))}
-            onBlur={() => setTouched((touchedNow) => ({ ...touchedNow, phone: true }))}
-            aria-invalid={errorFor("phone") ? true : undefined}
-            aria-describedby={errorFor("phone") ? `${ids.phone}-error` : undefined}
-            className="field-input tabular-nums"
-          />
+          <div className="relative">
+            <Smartphone className={FIELD_ICON} aria-hidden />
+            <input
+              id={ids.phone}
+              name="phone"
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              maxLength={10}
+              placeholder="0812345678"
+              value={values.phone}
+              onChange={(e) => setValues((v) => ({ ...v, phone: e.target.value.replace(/\D/g, "").slice(0, 10) }))}
+              onBlur={() => setTouched((touchedNow) => ({ ...touchedNow, phone: true }))}
+              aria-invalid={errorFor("phone") ? true : undefined}
+              aria-describedby={errorFor("phone") ? `${ids.phone}-error` : undefined}
+              className="field-input field-game pl-12 tabular-nums"
+            />
+          </div>
         </Field>
 
         <Field
@@ -203,6 +233,7 @@ function AuthForm({
           hint={register ? t("อย่างน้อย 8 ตัวอักษร") : undefined}
         >
           <div className="relative">
+            <LockKeyhole className={FIELD_ICON} aria-hidden />
             <input
               id={ids.password}
               name="password"
@@ -216,7 +247,7 @@ function AuthForm({
                 [errorFor("password") && `${ids.password}-error`, register && `${ids.password}-hint`].filter(Boolean).join(" ") ||
                 undefined
               }
-              className="field-input pr-12"
+              className="field-input field-game pr-12 pl-12"
             />
             <button
               type="button"
@@ -233,31 +264,38 @@ function AuthForm({
         {register ? (
           <>
             <Field id={ids.referral} label={t("รหัสผู้แนะนำ (ไม่บังคับ)")}>
-              <input
-                id={ids.referral}
-                name="referral"
-                autoComplete="off"
-                autoCapitalize="characters"
-                maxLength={12}
-                placeholder={t("เช่น AB12CD")}
-                value={values.referral}
-                onChange={(e) => setValues((v) => ({ ...v, referral: e.target.value.toUpperCase() }))}
-                className="field-input uppercase"
-              />
+              <div className="relative">
+                <Ticket className={FIELD_ICON} aria-hidden />
+                <input
+                  id={ids.referral}
+                  name="referral"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  maxLength={12}
+                  placeholder={t("เช่น AB12CD")}
+                  value={values.referral}
+                  onChange={(e) => setValues((v) => ({ ...v, referral: e.target.value.toUpperCase() }))}
+                  className="field-input field-game pl-12 uppercase"
+                />
+              </div>
             </Field>
 
             <div>
               <label htmlFor={ids.adult} className="flex min-h-11 cursor-pointer items-center gap-3 text-[0.9375rem] text-mist">
-                <input
-                  id={ids.adult}
-                  type="checkbox"
-                  checked={values.adult}
-                  onChange={(e) => setValues((v) => ({ ...v, adult: e.target.checked }))}
-                  onBlur={() => setTouched((touchedNow) => ({ ...touchedNow, adult: true }))}
-                  aria-invalid={errorFor("adult") ? true : undefined}
-                  aria-describedby={errorFor("adult") ? `${ids.adult}-error` : undefined}
-                  className="size-5 shrink-0 accent-gold-400"
-                />
+                {/* A gold-rimmed game checkbox; the real one stays underneath for keyboards and screen readers */}
+                <span className="relative grid size-6 shrink-0 place-items-center">
+                  <input
+                    id={ids.adult}
+                    type="checkbox"
+                    checked={values.adult}
+                    onChange={(e) => setValues((v) => ({ ...v, adult: e.target.checked }))}
+                    onBlur={() => setTouched((touchedNow) => ({ ...touchedNow, adult: true }))}
+                    aria-invalid={errorFor("adult") ? true : undefined}
+                    aria-describedby={errorFor("adult") ? `${ids.adult}-error` : undefined}
+                    className="peer size-6 cursor-pointer appearance-none rounded-md border-2 border-gold-600 bg-velvet-950 transition-colors checked:border-gold-400 checked:bg-gold-400 aria-[invalid=true]:border-coral"
+                  />
+                  <Check className="pointer-events-none absolute size-4 text-gold-ink opacity-0 transition-opacity peer-checked:opacity-100" strokeWidth={3.5} aria-hidden />
+                </span>
                 {t("ฉันอายุ 18 ปีขึ้นไป และยอมรับเงื่อนไขการใช้งาน")}
               </label>
               <FieldError id={`${ids.adult}-error`} message={errorFor("adult")} />
@@ -265,18 +303,27 @@ function AuthForm({
           </>
         ) : null}
 
-        <button type="submit" className="btn btn-lg btn-ruby gloss mt-1 w-full">
-          {pending ? (
-            <>
-              <LoaderCircle className="size-5 animate-spin" aria-hidden />
-              {register ? t("กำลังสมัคร…") : t("กำลังเข้าสู่ระบบ…")}
-            </>
-          ) : register ? (
-            t("สมัครสมาชิก")
-          ) : (
-            t("เข้าสู่ระบบ")
-          )}
-        </button>
+        {/* The sheet's one call to action, lit like the wheel's spin button */}
+        <span className="glow-pulse relative mt-1 block rounded-2xl">
+          <button type="submit" className="btn btn-lg btn-ruby gloss w-full font-display">
+            {pending ? (
+              <>
+                <LoaderCircle className="size-5 animate-spin" aria-hidden />
+                {register ? t("กำลังสมัคร…") : t("กำลังเข้าสู่ระบบ…")}
+              </>
+            ) : register ? (
+              <>
+                <UserPlus className="size-5" aria-hidden />
+                {t("สมัครสมาชิก")}
+              </>
+            ) : (
+              <>
+                <LogIn className="size-5" aria-hidden />
+                {t("เข้าสู่ระบบ")}
+              </>
+            )}
+          </button>
+        </span>
       </fieldset>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 text-sm">
@@ -431,11 +478,26 @@ function AccountSheet() {
           <GameAccountCard className="mt-5" />
 
           <div className="mt-5 grid grid-cols-2 gap-3">
-            <Link href={href("/wallet#deposit")} onClick={closeSheet} className="btn btn-gold">
+            {/* The hash opens the tab when arriving from another page; the event, when the wallet is already open */}
+            <Link
+              href={href("/wallet#deposit")}
+              onClick={() => {
+                closeSheet();
+                showWalletTab("deposit");
+              }}
+              className="btn btn-gold"
+            >
               <ArrowDownToLine className="size-5" aria-hidden />
               {t("ฝากเงิน")}
             </Link>
-            <Link href={href("/wallet#withdraw")} onClick={closeSheet} className="btn btn-outline">
+            <Link
+              href={href("/wallet#withdraw")}
+              onClick={() => {
+                closeSheet();
+                showWalletTab("withdraw");
+              }}
+              className="btn btn-outline"
+            >
               <ArrowUpFromLine className="size-5" aria-hidden />
               {t("ถอนเงิน")}
             </Link>

@@ -81,7 +81,8 @@ export function PointShop() {
                 <span className="text-sm text-mist tabular-nums">{t("{n} แต้ม", { n: item.points.toLocaleString("en-US") })}</span>
                 <span className="mt-1 inline-flex min-h-8 items-center gap-1 rounded-full bg-gold-400 px-3 text-xs font-semibold text-gold-ink">
                   {busy === item.id ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> : null}
-                  {!member ? t("เข้าสู่ระบบเพื่อแลก") : short > 0 ? t("ขาด {n} แต้ม", { n: short }) : t("แลกเลย")}
+                  {/* Guests see the same label; pressing it opens the login sheet (see redeem). */}
+                  {member && short > 0 ? t("ขาด {n} แต้ม", { n: short }) : t("แลกเลย")}
                 </span>
               </button>
             </li>

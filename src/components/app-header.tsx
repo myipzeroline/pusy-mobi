@@ -9,6 +9,7 @@ import { useUI } from "@/lib/ui";
 import { Emoji } from "./emoji";
 import { LanguageButton } from "./language-switcher";
 import { TierBadge } from "./tier-badge";
+import { SITE } from "@/lib/site";
 import { BrandMark } from "./brand-mark";
 import { useSiteInfo } from "@/lib/site-info";
 
@@ -17,12 +18,13 @@ export function AppHeader() {
   const { openAuth, openAccount } = useUI();
   const { t, href } = useI18n();
   const tier = useTier(member);
-  const brandName = useSiteInfo()?.brand.name ?? "pussykh";
+  const brandName = useSiteInfo()?.brand.name ?? SITE.name;
 
   return (
-    <header className="sticky top-0 z-(--z-header) flex h-14 items-center justify-between gap-3 border-b border-gold-700 bg-[linear-gradient(180deg,var(--color-ruby-700),var(--color-ruby-800))] px-4">
+    <header className="sticky top-0 z-(--z-header) flex h-16 items-center justify-between gap-3 border-b border-gold-700 bg-[linear-gradient(180deg,var(--color-ruby-700),var(--color-ruby-800))] px-4">
       <Link href={href("/")} className="wordmark -my-2 py-2" aria-label={t("{name} หน้าแรก", { name: brandName })}>
-        <BrandMark />
+        {/* As big as the bar allows: 56 px, or 52 px on 360 px phones where a member's balance needs the room */}
+        <BrandMark logoClassName="h-[3.25rem] min-[375px]:h-14" eager />
       </Link>
 
       <div className="flex items-center gap-2">

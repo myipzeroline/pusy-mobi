@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Share2 } from "lucide-react";
+import { Check, Copy, Lock, Share2 } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import objMegaphone from "@/assets/art/obj-megaphone.webp";
@@ -12,6 +12,7 @@ import { useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
 import { Emoji } from "../emoji";
 import { SectionHeading } from "../section-heading";
+import { useActivityRules } from "./activity-rules";
 
 const STEPS = ["แชร์ลิงก์ของคุณ", "เพื่อนสมัครและเล่น", "รับค่าคอมทุกวัน"];
 
@@ -23,6 +24,7 @@ export function ReferralCard() {
   const { openAuth } = useUI();
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const rulesSheet = useActivityRules("referral");
   const rate = (site?.rewards.aff1Bp ?? 0) / 100;
   const rate2 = (site?.rewards.aff2Bp ?? 0) / 100;
 
@@ -45,7 +47,7 @@ export function ReferralCard() {
 
   return (
     <section id="referral" aria-labelledby={titleId} className="scroll-mt-32 px-4 pt-10">
-      <SectionHeading id={titleId} emoji="handshake" art={objMegaphone}>
+      <SectionHeading id={titleId} emoji="handshake" art={objMegaphone} aside={rulesSheet.button}>
         {t("ชวนเพื่อน รับค่าคอม")}
       </SectionHeading>
 
@@ -118,11 +120,18 @@ export function ReferralCard() {
             </dl>
           </>
         ) : (
-          <button type="button" onClick={() => openAuth("register")} className="btn btn-lg btn-outline mt-5 w-full">
-            {t("สมัครเพื่อรับลิงก์ชวนเพื่อน")}
+          // Where the member's link will sit: a quiet placeholder rather than one more sign-up button
+          <button
+            type="button"
+            onClick={() => openAuth("register")}
+            className="mt-5 flex min-h-12 w-full items-center gap-2.5 rounded-2xl border border-dashed border-velvet-600 bg-velvet-950/60 px-4 py-3 text-left text-sm text-mist transition-colors hover:border-gold-700 hover:text-cream"
+          >
+            <Lock className="size-4 shrink-0 text-dust" aria-hidden />
+            {t("ลิงก์ชวนเพื่อนของคุณจะอยู่ตรงนี้หลังสมัคร")}
           </button>
         )}
       </div>
+      {rulesSheet.sheet}
     </section>
   );
 }

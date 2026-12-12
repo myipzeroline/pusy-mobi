@@ -12,8 +12,10 @@ import { gameAccountAction, gamePasswordAction, resetGamePasswordAction } from "
 /**
  * The member's pussy888 sign-in for the app: the username pussy888 gave them and the password this
  * site keeps for them, with copy buttons and the app download links staff set in the back office.
+ * `compact` keeps just the sign-in, for screens that show their own ways into the game; resetting the
+ * password and the credit rate stay on the full card (account sheet, wallet).
  */
-export function GameAccountCard({ className }: { className?: string }) {
+export function GameAccountCard({ className, compact = false }: { className?: string; compact?: boolean }) {
   const { member } = useAppState();
   const site = useSiteInfo();
   const { t } = useI18n();
@@ -114,11 +116,13 @@ export function GameAccountCard({ className }: { className?: string }) {
             </div>
           </dl>
           {!member.game.active ? <p className="mt-2 text-sm text-coral">{t("บัญชีเกมถูกล็อก กรุณาติดต่อแอดมิน")}</p> : null}
-          <button type="button" onClick={reset} disabled={busy !== null} className="btn btn-ghost mt-2 min-h-11 w-full text-sm">
-            {busy === "reset" ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
-            {t("ตั้งรหัสผ่านเกมใหม่")}
-          </button>
-          {site?.androidUrl || site?.iosUrl ? (
+          {compact ? null : (
+            <button type="button" onClick={reset} disabled={busy !== null} className="btn btn-ghost mt-2 min-h-11 w-full text-sm">
+              {busy === "reset" ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
+              {t("ตั้งรหัสผ่านเกมใหม่")}
+            </button>
+          )}
+          {!compact && (site?.androidUrl || site?.iosUrl) ? (
             <div className="mt-2 grid grid-cols-2 gap-2">
               {site.androidUrl ? (
                 <a href={site.androidUrl} target="_blank" rel="noopener noreferrer" className="btn btn-outline min-h-11 text-sm">
@@ -134,12 +138,14 @@ export function GameAccountCard({ className }: { className?: string }) {
               ) : null}
             </div>
           ) : null}
-          <p className="mt-3 text-xs leading-relaxed text-dust">
-            {t("1 เครดิตในแอป = {baht} บาท ฝาก ฿100 จะเห็นในแอป {credits} เครดิต", {
-              baht: site?.bahtPerCredit ?? 10,
-              credits: 100 / (site?.bahtPerCredit ?? 10),
-            })}
-          </p>
+          {compact ? null : (
+            <p className="mt-3 text-xs leading-relaxed text-dust">
+              {t("1 เครดิตในแอป = {baht} บาท ฝาก ฿100 จะเห็นในแอป {credits} เครดิต", {
+                baht: site?.bahtPerCredit ?? 10,
+                credits: 100 / (site?.bahtPerCredit ?? 10),
+              })}
+            </p>
+          )}
         </>
       ) : (
         <>

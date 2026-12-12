@@ -6,9 +6,9 @@ import { useI18n } from "@/i18n/client";
 import { cx, formatMoney } from "@/lib/format";
 import { useSiteInfo } from "@/lib/site-info";
 import { useAppState } from "@/lib/store";
-import { useUI } from "@/lib/ui";
 import { SectionHeading } from "../section-heading";
 import { TierBadge } from "../tier-badge";
+import { useActivityRules } from "./activity-rules";
 
 const baht = (satang: number) => formatMoney(satang / 100, 0);
 
@@ -21,8 +21,8 @@ export function VipLadder() {
   const titleId = useId();
   const levels = useSiteInfo()?.levels ?? null;
   const { member } = useAppState();
-  const { openAuth } = useUI();
   const { t, rich } = useI18n();
+  const rulesSheet = useActivityRules("vip");
 
   if (!levels || levels.tiers.length === 0) return null;
   const tiers = levels.tiers;
@@ -37,7 +37,7 @@ export function VipLadder() {
 
   return (
     <section id="vip" aria-labelledby={titleId} className="scroll-mt-32 px-4 pt-10">
-      <SectionHeading id={titleId} emoji="crown" art={objCrown}>
+      <SectionHeading id={titleId} emoji="crown" art={objCrown} aside={rulesSheet.button}>
         {t("ระดับ VIP")}
       </SectionHeading>
 
@@ -125,13 +125,8 @@ export function VipLadder() {
           {t("ยอดเล่นสะสมอัปเดตจากรายงานเกม pussy888 ทุก 10 นาที ระดับไม่ลดลง")}
           {anyBonus && levels.turnoverX > 0 ? ` ${t("โบนัสเลื่อนระดับต้องทำยอดเล่น {x} เท่าก่อนถอน", { x: levels.turnoverX })}` : ""}
         </p>
-
-        {!member ? (
-          <button type="button" onClick={() => openAuth("register")} className="btn btn-outline mt-5 w-full">
-            {t("สมัครเพื่อเริ่มสะสมยอด")}
-          </button>
-        ) : null}
       </div>
+      {rulesSheet.sheet}
     </section>
   );
 }

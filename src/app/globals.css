@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * pussykh design tokens
+ * PussyMobi design tokens
  * Mood: Macau VIP salon at midnight. Wine velvet walls, polished brass, warm lamp light.
  * Strategy: Committed. Ruby carries the identity, gold marks money and rewards.
  */
@@ -181,10 +181,6 @@
     text-shadow:
       0 1.5px 0 var(--color-gold-700),
       0 0.25rem 0.75rem oklch(0.06 0.02 18 / 0.55);
-  }
-
-  .wordmark .kh {
-    color: var(--color-cream);
   }
 
   /* ---------- Buttons ---------- */
@@ -453,25 +449,50 @@
     text-shadow: 0 1px 3px oklch(0.08 0.02 18 / 0.85);
   }
 
-  /* JACKPOT marquee over the jackpot shelf: the whole sign, crown to coin piles */
-  .jackpot-banner {
+  /* Title-screen header: the logo stands on the art's faded lower edge, the title centred beneath */
+  .sheet-hero {
     position: relative;
-    aspect-ratio: 33 / 10;
-    margin-bottom: 1rem;
-    overflow: hidden;
-    border-radius: 1rem;
-    background-color: var(--color-ruby-900);
-    box-shadow: 0 0.5rem 1.25rem oklch(0.06 0.02 18 / 0.5);
-    animation: rise-in 420ms var(--ease-out-quart) both;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: -2.5rem;
+    padding-bottom: 1.125rem;
+    text-align: center;
   }
 
-  .jackpot-banner::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 1px oklch(0.84 0.135 86 / 0.4);
-    pointer-events: none;
+  .sheet-hero h2 {
+    text-shadow: 0 1px 3px oklch(0.08 0.02 18 / 0.85);
+  }
+
+  /* Tabs drawn as the lobby's game buttons: the chosen one is ruby glass with a gold rim, lit from above
+     (sign-in sheet, wallet). Selection comes from aria-selected, so it can never drift from the tab state. */
+  .game-tab {
+    border: 1px solid transparent;
+    color: var(--color-mist);
+    transition:
+      color 200ms var(--ease-out-quart),
+      border-color 200ms var(--ease-out-quart),
+      box-shadow 200ms var(--ease-out-quart);
+  }
+
+  .game-tab:hover {
+    color: var(--color-cream);
+  }
+
+  .game-tab[aria-selected="true"] {
+    border-color: var(--color-gold-400);
+    background: radial-gradient(110% 90% at 50% 12%, var(--color-ruby-600), var(--color-ruby-800));
+    color: var(--color-gold-300);
+    box-shadow:
+      inset 0 1px 0 oklch(0.8 0.1 18 / 0.4),
+      0 0.5rem 1.25rem oklch(0.06 0.02 18 / 0.5);
+  }
+
+  /* Sign-in fields: carved into the table, gold-edged. Beats .field-input; :focus and aria-invalid, set later, still win. */
+  .field-input.field-game {
+    border-color: oklch(0.5 0.1 65 / 0.55);
+    background: linear-gradient(180deg, oklch(0.12 0.025 18), var(--color-velvet-950));
+    box-shadow: inset 0 2px 4px oklch(0.04 0.02 18 / 0.6);
   }
 
   /* ---------- News ticker ---------- */
@@ -630,31 +651,48 @@
     pointer-events: none;
   }
 
-  .game-photo {
-    transition: scale 320ms var(--ease-out-quart);
+  /* ---------- Add-to-home-screen bar ---------- */
+  /* Always in the page; shown only once the pre-paint install script marks <html>, so it never shifts the page. */
+  .install-bar {
+    display: none;
   }
 
-  .game-card:active .game-art {
-    transform: scale(0.97);
+  html[data-install="show"] .install-bar {
+    display: block;
   }
 
-  @media (hover: hover) {
-    .game-card:hover .game-photo {
-      scale: 1.05;
-    }
-
-    .game-card:hover .game-art {
-      box-shadow: 0 0.5rem 1.25rem oklch(0.06 0.02 18 / 0.55);
-    }
-
-    .game-card:hover .game-art::after {
-      box-shadow: inset 0 0 0 1px oklch(0.84 0.135 86 / 0.7);
-    }
+  /* ---------- Play gate: the lobby's games fanned out like a dealt hand ---------- */
+  /* Each card pivots on its bottom edge; --x/--r/--s place it, --d is its turn in the deal. */
+  .deal {
+    container-type: inline-size;
+    aspect-ratio: 5 / 2;
   }
 
-  .stagger-in {
-    animation: rise-in 420ms var(--ease-out-quart) both;
-    animation-delay: calc(min(var(--i, 0), 11) * 28ms);
+  .deal-card {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: min(26cqw, 7rem);
+    aspect-ratio: 3 / 4;
+    border-radius: 1rem;
+    transform-origin: 50% 100%;
+    translate: calc(-50% + var(--x, 0cqw)) 0;
+    rotate: var(--r, 0deg);
+    scale: var(--s, 1);
+    box-shadow: 0 0.75rem 1.5rem oklch(0.06 0.02 18 / 0.6);
+    transition:
+      translate 760ms var(--ease-out-expo),
+      rotate 760ms var(--ease-out-expo),
+      scale 760ms var(--ease-out-expo);
+    transition-delay: calc(var(--d, 0) * 70ms);
+  }
+
+  /* Gathered into one pile below the fold, ready to be dealt when the table scrolls into view */
+  .deal[data-deal="stacked"] .deal-card {
+    translate: -50% 1rem;
+    rotate: 0deg;
+    scale: 0.88;
+    transition-delay: 0ms;
   }
 
   /* ---------- Lucky wheel ---------- */
@@ -886,12 +924,6 @@
 @keyframes seg-fill {
   to {
     transform: scaleX(1);
-  }
-}
-
-@keyframes rise-in {
-  from {
-    transform: translateY(0.5rem) scale(0.98);
   }
 }
 

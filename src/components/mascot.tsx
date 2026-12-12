@@ -50,7 +50,7 @@ type MascotProps = {
 };
 
 /**
- * The pussykh host: the brand cat in a showman's top hat (Microsoft Fluent Emoji 3D, MIT).
+ * The PussyMobi host: the brand cat in a showman's top hat (Microsoft Fluent Emoji 3D, MIT).
  * Purely decorative. Anything the host reacts to must also be said in text.
  */
 export function Mascot({ mood, size, moods = [], tipKey = null, live = true, preload, className }: MascotProps) {

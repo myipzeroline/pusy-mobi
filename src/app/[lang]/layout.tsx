@@ -4,11 +4,13 @@ import { AppHeader } from "@/components/app-header";
 import { AppToaster } from "@/components/app-toaster";
 import { BottomNav } from "@/components/bottom-nav";
 import { GlobalSheets } from "@/components/global-sheets";
+import { InstallBar } from "@/components/install-bar";
 import { Providers } from "@/components/providers";
 import { SiteFooter } from "@/components/site-footer";
 import { I18nProvider } from "@/i18n/client";
 import { LOCALES, LOCALE_INFO } from "@/i18n/config";
 import { getI18n, getMessages } from "@/i18n/server";
+import { INSTALL_INIT_SCRIPT } from "@/lib/install-script";
 import { MOTION_INIT_SCRIPT } from "@/lib/motion-script";
 import { SITE } from "@/lib/site";
 import { SiteInfoProvider } from "@/lib/site-info";
@@ -58,17 +60,20 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(SITE.url),
     title: {
-      default: brand?.name ? (brand.tagline ? `${brand.name} | ${brand.tagline}` : brand.name) : t("pussykh | เว็บเกม pussy888 ฝาก-ถอนออโต้"),
+      default: brand?.name ? (brand.tagline ? `${brand.name} | ${brand.tagline}` : brand.name) : t("{name} | เว็บเกม pussy888 ฝาก-ถอนออโต้", { name }),
       template: `%s | ${name}`,
     },
     description:
       brand?.description ??
-      t("pussykh เว็บเกมสล็อต pussy888 สมัครด้วยเบอร์มือถือ ฝาก-ถอนอัตโนมัติ หมุนกงล้อและเช็คอินรับเครดิตทุกวัน สำหรับผู้มีอายุ 18 ปีขึ้นไป"),
+      t("{name} เว็บเกมสล็อต pussy888 สมัครด้วยเบอร์มือถือ ฝาก-ถอนอัตโนมัติ หมุนกงล้อและเช็คอินรับเครดิตทุกวัน สำหรับผู้มีอายุ 18 ปีขึ้นไป", { name }),
     applicationName: name,
     icons: { icon: icon ?? "/brand/icon.png", apple: icon ?? "/brand/apple-icon.png" },
+    // Opened from the home screen (see the install bar), the site runs full screen like an app.
+    appleWebApp: { capable: true, title: name, statusBarStyle: "black" },
     openGraph: {
       siteName: name,
-      ...(share ? { images: [share] } : {}),
+      // The link preview LINE and Facebook show (shared invite links included): staff's picture, else the built-in one.
+      images: [share ?? { url: "/brand/share.jpg", width: 1200, height: 630, alt: name }],
       locale: LOCALE_INFO[locale].ogLocale,
       alternateLocale: LOCALES.filter((other) => other !== locale).map((other) => LOCALE_INFO[other].ogLocale),
       type: "website",
@@ -89,6 +94,7 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
     <html lang={locale} className={fontVariables} data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: MOTION_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: INSTALL_INIT_SCRIPT }} />
       </head>
       <body>
         <I18nProvider locale={locale} messages={messages}>
@@ -98,6 +104,7 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
               {t("ข้ามไปยังเนื้อหาหลัก")}
             </a>
             <div className="app-column">
+              <InstallBar />
               <AppHeader />
               <main id="main" tabIndex={-1} className="outline-none">
                 {children}
