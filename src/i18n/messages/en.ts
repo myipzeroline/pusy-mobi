@@ -754,6 +754,27 @@ const messages: Messages = {
   "ยอดเล่นเท่ากัน สมาชิกที่สมัครก่อนได้อันดับดีกว่า": "On a tie, the member who joined first places higher",
   "เครดิตรางวัลต้องทำเทิร์น {x} เท่าก่อนถอน": "Prize credit needs {x}× turnover before withdrawal",
   "ทีมงานตรวจผลก่อนจ่าย การเล่นที่ผิดเงื่อนไขอาจไม่ได้รับรางวัล": "The team checks results before paying; play against the rules may not be paid",
+  // point shop rules, promotion turnover example, wallet points
+  "กติการ้านแลกแต้ม": "Point shop rules",
+  "สมัครสมาชิกเพื่อสะสมแต้ม": "Sign up to collect points",
+  "ฝากเงินทุก {amount} ได้ {n} แต้ม (นับจากยอดฝาก ไม่นับโบนัส)": "Every {amount} you deposit earns {n} points (deposits only, not bonuses)",
+  "เช็คอินรายวัน รับแต้มทุกวัน": "Check in daily for points every day",
+  "ทำภารกิจรายวัน รับแต้มเพิ่ม": "Complete daily missions for more points",
+  "แลกแต้มเป็นเครดิตเข้าเกม": "Trade points for game credit",
+  "เริ่มแลกได้ตั้งแต่ {n} แต้ม": "Trades start from {n} points",
+  "วิธีได้แต้ม": "How to earn points",
+  "วิธีแลก": "How to trade",
+  "เลือกแพ็กเกจที่แต้มพอ ในร้านแลกแต้ม": "Pick a package your points cover in the point shop",
+  "กด {button} ระบบหักแต้ม และเติมเครดิตเข้าเกม pussy888 ให้ทันที": "Press {button}: the points come off and the credit goes into pussy888 right away",
+  "แพ็กเกจ": "Packages",
+  "{n} แต้ม → {amount}": "{n} points → {amount}",
+  "แลกได้วันละ {n} ครั้งต่อบัญชี วันใหม่เริ่มเวลาเที่ยงคืน (เวลาไทย)": "Up to {n} trades a day per account; a new day starts at midnight (Thai time)",
+  "เครดิตที่แลกได้ต้องทำยอดเล่น {x} เท่าของเครดิตนั้นก่อนถอน": "Credit from a trade needs play of {x}× that credit before withdrawal",
+  "บางแพ็กเกจมีจำนวนจำกัดต่อวัน ถ้าหมดแล้วแลกใหม่ได้พรุ่งนี้": "Some packages are limited each day; once gone, they're back tomorrow",
+  "แลกแล้วเปลี่ยนกลับเป็นแต้มไม่ได้": "A trade can't be turned back into points",
+  "เทิร์น {x} เท่าของยอดฝาก+โบนัส": "Turnover {x}× deposit + bonus",
+  "ฝาก ฿{deposit} ได้โบนัส ฿{bonus} ต้องมียอดเล่นรวม ฿{play} ก่อนถอน (ยอดฝาก+โบนัส × {x})": "Deposit ฿{deposit}, get a ฿{bonus} bonus, then play ฿{play} in all before withdrawing (deposit + bonus × {x})",
+  "ฝากทุก ฿{amount} ได้ {n} แต้ม ใช้หมุนกงล้อหรือแลกเป็นเครดิตได้ที่หน้าแรก": "Every ฿{amount} deposited earns {n} points, for the wheel or trading for credit on the home page",
 };
 
 export default messages;

@@ -7,6 +7,7 @@ import objCalendar from "@/assets/art/obj-calendar.webp";
 import objChest from "@/assets/art/obj-chest.webp";
 import objCoins from "@/assets/art/obj-coins.webp";
 import objCrown from "@/assets/art/obj-crown.webp";
+import objGifts from "@/assets/art/obj-gifts.webp";
 import objMegaphone from "@/assets/art/obj-megaphone.webp";
 import objWheel from "@/assets/art/obj-wheel.webp";
 import { useI18n } from "@/i18n/client";
@@ -25,23 +26,25 @@ import { TierBadge } from "../tier-badge";
  * does. Guests read them too, with a sign-up button at the end. Wheel odds are not shown (owner's call).
  */
 
-export type RulesTopic = "checkin" | "missions" | "tournament" | "wheel" | "vip" | "referral";
+export type RulesTopic = "checkin" | "missions" | "shop" | "tournament" | "wheel" | "vip" | "referral";
 
 const TITLES: Record<RulesTopic, string> = {
   checkin: "กติกาเช็คอินรายวัน",
   missions: "กติกาภารกิจรายวัน",
   tournament: "กติกาทัวร์นาเมนต์",
+  shop: "กติการ้านแลกแต้ม",
   wheel: "กติกากงล้อนำโชค",
   vip: "กติการะดับ VIP",
   referral: "กติกาชวนเพื่อน รับค่าคอม",
 };
 
-const ART: Record<RulesTopic, StaticImageData> = { checkin: objCalendar, missions: objChest, tournament: objCoins, wheel: objWheel, vip: objCrown, referral: objMegaphone };
+const ART: Record<RulesTopic, StaticImageData> = { checkin: objCalendar, missions: objChest, shop: objGifts, tournament: objCoins, wheel: objWheel, vip: objCrown, referral: objMegaphone };
 
 const JOIN: Record<RulesTopic, string> = {
   checkin: "สมัครสมาชิกเพื่อรับแต้มฟรี",
   missions: "สมัครสมาชิกเพื่อเริ่มทำภารกิจ",
   tournament: "สมัครสมาชิกเพื่อร่วมแข่ง",
+  shop: "สมัครสมาชิกเพื่อสะสมแต้ม",
   wheel: "สมัครสมาชิกเพื่อหมุนกงล้อ",
   vip: "สมัครเพื่อเริ่มสะสมยอด",
   referral: "สมัครเพื่อรับลิงก์ชวนเพื่อน",
@@ -69,6 +72,7 @@ function isActive(topic: RulesTopic, site: SiteInfo | null): site is SiteInfo {
   if (topic === "checkin") return site.checkin.enabled;
   if (topic === "missions") return site.missions.length > 0;
   if (topic === "tournament") return site.tournament !== null;
+  if (topic === "shop") return site.shop.enabled && site.shop.items.length > 0;
   if (topic === "wheel") return wheelOn(site);
   if (topic === "vip") return site.levels !== null && site.levels.tiers.length > 0;
   return site.rewards.aff1Bp > 0;
@@ -119,6 +123,7 @@ function RulesBody({ topic, site, onClose }: { topic: RulesTopic; site: SiteInfo
       {topic === "checkin" ? <CheckinRules site={site} /> : null}
       {topic === "missions" ? <MissionRules site={site} /> : null}
       {topic === "tournament" ? <TournamentRules site={site} /> : null}
+      {topic === "shop" ? <ShopRules site={site} /> : null}
       {topic === "wheel" ? <WheelRules site={site} /> : null}
       {topic === "vip" ? <VipRules site={site} /> : null}
       {topic === "referral" ? <ReferralRules site={site} /> : null}
@@ -236,6 +241,60 @@ function Example({ lines }: { lines: ReactNode[] }) {
 }
 
 /* ---------- the topics ---------- */
+
+/** Every way points come in, as staff have them set: deposits, the daily check-in, daily missions. */
+function earnings(site: SiteInfo, t: ReturnType<typeof useI18n>["t"], rich: ReturnType<typeof useI18n>["rich"]): ReactNode[] {
+  const p = site.points;
+  return [
+    p.enabled && p.every > 0 && p.points > 0 ? rich("ฝากเงินทุก {amount} ได้ {n} แต้ม (นับจากยอดฝาก ไม่นับโบนัส)", { amount: strong(baht(p.every)), n: strong(count(p.points)) }) : null,
+    site.checkin.enabled ? t("เช็คอินรายวัน รับแต้มทุกวัน") : null,
+    site.missions.length > 0 ? t("ทำภารกิจรายวัน รับแต้มเพิ่ม") : null,
+  ];
+}
+
+function ShopRules({ site }: { site: SiteInfo }) {
+  const { t, rich } = useI18n();
+  const shop = site.shop;
+  const cheapest = Math.min(...shop.items.map((i) => i.points));
+  return (
+    <>
+      <Lead topic="shop" title={t("แลกแต้มเป็นเครดิตเข้าเกม")}>
+        {rich("เริ่มแลกได้ตั้งแต่ {n} แต้ม", { n: strong(count(cheapest)) })}
+      </Lead>
+
+      <Block title={t("วิธีได้แต้ม")}>
+        <Rules items={earnings(site, t, rich)} />
+      </Block>
+
+      <Block title={t("วิธีแลก")}>
+        <Steps
+          items={[
+            t("เลือกแพ็กเกจที่แต้มพอ ในร้านแลกแต้ม"),
+            rich("กด {button} ระบบหักแต้ม และเติมเครดิตเข้าเกม pussy888 ให้ทันที", { button: control(t("แลกเลย")) }),
+          ]}
+        />
+      </Block>
+
+      <Block title={t("แพ็กเกจ")}>
+        <Chips items={shop.items.map((i) => t("{n} แต้ม → {amount}", { n: count(i.points), amount: baht(i.credit) }))} />
+      </Block>
+
+      <Block title={t("กติกา")}>
+        <Rules
+          items={[
+            shop.perMemberDaily > 0 ? t("แลกได้วันละ {n} ครั้งต่อบัญชี วันใหม่เริ่มเวลาเที่ยงคืน (เวลาไทย)", { n: shop.perMemberDaily }) : null,
+            shop.requireDeposit
+              ? rich("ต้องมียอดฝากรวมอย่างน้อย {amount} ภายใน {days} วันล่าสุด (นับวันนี้ด้วย)", { amount: strong(baht(shop.minDeposit)), days: shop.withinDays })
+              : null,
+            shop.turnoverX > 0 ? rich("เครดิตที่แลกได้ต้องทำยอดเล่น {x} เท่าของเครดิตนั้นก่อนถอน", { x: strong(`${shop.turnoverX}`) }) : null,
+            t("บางแพ็กเกจมีจำนวนจำกัดต่อวัน ถ้าหมดแล้วแลกใหม่ได้พรุ่งนี้"),
+            t("แลกแล้วเปลี่ยนกลับเป็นแต้มไม่ได้"),
+          ]}
+        />
+      </Block>
+    </>
+  );
+}
 
 function TournamentRules({ site }: { site: SiteInfo }) {
   const { t, rich } = useI18n();

@@ -1263,10 +1263,17 @@ function RewardsCard({ member }: { member: Member }) {
   const [code, setCode] = useState("");
   return (
     <Panel>
-      <p className="mb-3 flex items-center justify-between rounded-2xl bg-velvet-950 px-3 py-2.5 text-sm">
-        <span className="text-mist">{t("แต้มสะสม")}</span>
-        <span className="font-semibold text-gold-300 tabular-nums">{member.points.toLocaleString("en-US")}</span>
-      </p>
+      <div className="mb-3 rounded-2xl bg-velvet-950 px-3 py-2.5 text-sm">
+        <p className="flex items-center justify-between">
+          <span className="text-mist">{t("แต้มสะสม")}</span>
+          <span className="font-semibold text-gold-300 tabular-nums">{member.points.toLocaleString("en-US")}</span>
+        </p>
+        {site?.points.enabled && site.points.every > 0 && site.points.points > 0 ? (
+          <p className="mt-1 text-xs text-dust">
+            {t("ฝากทุก ฿{amount} ได้ {n} แต้ม ใช้หมุนกงล้อหรือแลกเป็นเครดิตได้ที่หน้าแรก", { amount: formatMoney(site.points.every / 100, 0), n: site.points.points })}
+          </p>
+        ) : null}
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-2xl bg-velvet-950 p-3">
           <p className="text-xs text-dust">{t("คืนยอดเสียรายสัปดาห์")}</p>

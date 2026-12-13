@@ -34,7 +34,7 @@ export default async function PromotionsPage() {
       p.bonusPercent > 0 ? t("โบนัส {pct}%", { pct: p.bonusPercent }) : null,
       p.bonusPercent > 0 && p.maxBonus > 0 ? t("สูงสุด ฿{amount}", { amount: baht(p.maxBonus) }) : null,
       p.minDeposit > 0 ? t("ฝากขั้นต่ำ ฿{amount}", { amount: baht(p.minDeposit) }) : null,
-      p.turnoverX > 0 ? t("ทำยอดเล่น {x} เท่าก่อนถอน", { x: p.turnoverX }) : null,
+      p.bonusPercent > 0 && p.turnoverX > 0 ? t("เทิร์น {x} เท่าของยอดฝาก+โบนัส", { x: p.turnoverX }) : null,
       p.oncePerUser ? t("รับได้ครั้งเดียวต่อบัญชี") : null,
     ].filter((x): x is string => x !== null);
 
@@ -73,6 +73,7 @@ export default async function PromotionsPage() {
                 ))}
               </ul>
             ) : null}
+            {p.bonusPercent > 0 && p.turnoverX > 0 ? <Example p={p} t={t} /> : null}
             {p.details ? (
               <details className="mt-3 rounded-2xl bg-velvet-950 px-3 py-2 text-sm text-mist">
                 <summary className="min-h-9 cursor-pointer py-1 font-medium text-cream">{t("เงื่อนไขโปรโมชั่น")}</summary>
@@ -87,5 +88,27 @@ export default async function PromotionsPage() {
         ))}
       </ul>
     </div>
+  );
+}
+
+/**
+ * What the promotion gives on a round deposit and the play it asks before withdrawing, worked out the way
+ * the back office pays it: bonus = deposit × % (up to the cap), play needed = (deposit + bonus) × turnover.
+ */
+function Example({ p, t }: { p: Promotion; t: (key: string, vars?: Record<string, string | number>) => string }) {
+  const deposit = Math.max(p.minDeposit, 1_000_00);
+  const raw = Math.floor((deposit * p.bonusPercent) / 100);
+  const bonus = p.maxBonus > 0 ? Math.min(raw, p.maxBonus) : raw;
+  const play = (deposit + bonus) * p.turnoverX;
+  return (
+    <p className="mt-3 rounded-2xl border border-velvet-700 bg-velvet-950 px-3 py-2.5 text-sm leading-relaxed text-mist text-pretty">
+      <span className="font-semibold text-gold-300">{t("ตัวอย่าง")}</span>{" "}
+      {t("ฝาก ฿{deposit} ได้โบนัส ฿{bonus} ต้องมียอดเล่นรวม ฿{play} ก่อนถอน (ยอดฝาก+โบนัส × {x})", {
+        deposit: baht(deposit),
+        bonus: baht(bonus),
+        play: baht(play),
+        x: p.turnoverX,
+      })}
+    </p>
   );
 }

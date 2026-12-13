@@ -13,6 +13,7 @@ import { useUI } from "@/lib/ui";
 import { redeemAction } from "@/server/actions";
 import { Emoji } from "../emoji";
 import { SectionHeading } from "../section-heading";
+import { useActivityRules } from "./activity-rules";
 
 /** Trade points for credit (packages staff set on /activities); the credit goes straight into the game. */
 export function PointShop() {
@@ -21,6 +22,7 @@ export function PointShop() {
   const { member } = useAppState();
   const { openAuth } = useUI();
   const { t, rich } = useI18n();
+  const rulesSheet = useActivityRules("shop");
   const [busy, setBusy] = useState<string | null>(null);
 
   const shop = site?.shop;
@@ -60,11 +62,14 @@ export function PointShop() {
         emoji="wrapped-gift"
         art={objGifts}
         aside={
-          member ? (
-            <span className="text-sm text-mist">
-              {rich("มี {n} แต้ม", { n: <strong className="font-semibold text-gold-300 tabular-nums">{member.points.toLocaleString("en-US")}</strong> })}
-            </span>
-          ) : undefined
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            {member ? (
+              <span className="text-sm text-mist">
+                {rich("มี {n} แต้ม", { n: <strong className="font-semibold text-gold-300 tabular-nums">{member.points.toLocaleString("en-US")}</strong> })}
+              </span>
+            ) : null}
+            {rulesSheet.button}
+          </span>
         }
       >
         {t("แลกแต้มเป็นเครดิต")}
@@ -105,6 +110,7 @@ export function PointShop() {
           .filter(Boolean)
           .join(" · ")}
       </p>
+      {rulesSheet.sheet}
     </section>
   );
 }
