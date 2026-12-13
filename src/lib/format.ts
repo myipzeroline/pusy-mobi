@@ -11,6 +11,15 @@ export function formatMoney(value: number, decimals: 0 | 2 = 2) {
 }
 
 /** "0812345678" -> "08x-xxx-5678" */
+/** A bank account number as Thai banks print it (10 digits: 123-4-56789-0); other lengths as they are. */
+export function formatAccountNo(account: string) {
+  const d = account.replace(/\D/g, "");
+  return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 4)}-${d.slice(4, 9)}-${d.slice(9)}` : account;
+}
+
+/** What to paste into a banking app's account field: the digits alone. */
+export const accountDigits = (account: string) => account.replace(/\D/g, "") || account;
+
 export function maskPhone(phone: string) {
   return `${phone.slice(0, 2)}x-xxx-${phone.slice(-4)}`;
 }

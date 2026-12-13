@@ -114,6 +114,9 @@ export async function createDeposit(userId: number, baseAmount: number, promotio
   if (!Number.isInteger(baseAmount) || baseAmount % 100 !== 0) return fail("กรอกจำนวนเงินเป็นบาทเต็ม");
   if (baseAmount < w.depositMin) return fail("ฝากขั้นต่ำ {amount} บาท", { amount: baht(w.depositMin) });
   if (baseAmount > w.depositMax) return fail("ฝากได้สูงสุด {amount} บาทต่อครั้ง", { amount: baht(w.depositMax) });
+  // The money may only come from the member's own linked account (the LINE matching and staff check the sender against it).
+  const payer = await q1<{ bank_code: string | null; bank_account: string | null; bank_name: string | null }>("SELECT bank_code, bank_account, bank_name FROM users WHERE id = ?", userId);
+  if (!payer?.bank_code || !payer.bank_account || !payer.bank_name) return fail("เพิ่มบัญชีธนาคารของคุณก่อน ฝากได้จากบัญชีนั้นเท่านั้น");
   if (promotionId !== null) {
     const problem = await promotionProblem(userId, promotionId, baseAmount);
     if (problem) return problem;

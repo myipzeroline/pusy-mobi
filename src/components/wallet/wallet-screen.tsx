@@ -17,17 +17,18 @@ import {
   QrCode,
   ShieldCheck,
   Ticket,
+  TriangleAlert,
   UserRound,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { popup, type PopupInput } from "@/lib/popup";
 import { GameAccountCard } from "@/components/game-account";
 import { Emoji } from "@/components/emoji";
 import { useI18n } from "@/i18n/client";
-import { cx, formatCountdown, formatMoney } from "@/lib/format";
+import { accountDigits, cx, formatAccountNo, formatCountdown, formatMoney } from "@/lib/format";
 import { useTier } from "@/lib/levels";
 import { useSiteInfo } from "@/lib/site-info";
 import { refreshMember, sessionEnded, setMember, totalBalance, useAppState, type Member } from "@/lib/store";
@@ -353,7 +354,11 @@ function DepositCard({ member, promotions }: { member: Member; promotions: Promo
   }
 
   if (pending) {
-    return <Panel>{pending.method === "gateway" ? <PendingQr deposit={pending} busy={busy} run={run} /> : <PendingDeposit deposit={pending} busy={busy} run={run} />}</Panel>;
+    return (
+      <Panel>
+        {pending.method === "gateway" ? <PendingQr deposit={pending} busy={busy} run={run} /> : <PendingDeposit deposit={pending} payer={member.bank} busy={busy} run={run} />}
+      </Panel>
+    );
   }
 
   return (
@@ -362,6 +367,8 @@ function DepositCard({ member, promotions }: { member: Member; promotions: Promo
         {options.gateway && options.bank ? <MethodPicker value={method} onChange={setPicked} qrLogo={options.gateway.logo} bankCode={options.bank.code} /> : null}
         {method === "gateway" && options.gateway ? (
           <QrDepositForm member={member} limits={options.gateway} amount={amount} setAmount={setAmount} promotionId={promotionId} promoPicker={promoPicker} busy={busy} run={run} />
+        ) : !member.bank ? (
+          <BankForm intro={t("ผูกบัญชีธนาคารของคุณก่อน ฝากได้จากบัญชีนี้เท่านั้น และใช้รับเงินถอน ชื่อบัญชีต้องตรงกับชื่อของคุณ ตั้งได้ครั้งเดียว")} />
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-3">
             <AmountField
@@ -775,10 +782,13 @@ function PendingQr({ deposit, busy, run }: { deposit: NonNullable<Member["pendin
 
 function PendingDeposit({
   deposit,
+  payer,
   busy,
   run,
 }: {
   deposit: NonNullable<Member["pendingDeposit"]>;
+  /** the member's own linked account, the only one the money may come from */
+  payer: Member["bank"];
   busy: string | null;
   run: ReturnType<typeof useRun>["run"];
 }) {
@@ -791,6 +801,7 @@ function PendingDeposit({
   // Accounts read from the bank's LINE notifications credit the transfer by themselves: watch for it.
   useDepositWatch(deposit, false, deposit.auto && deposit.status === "awaiting" && left !== 0);
   const [help, setHelp] = useState(false);
+  const amountId = useId();
 
   async function copy(text: string, what: string) {
     try {
@@ -891,40 +902,23 @@ function PendingDeposit({
   );
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-mist">
-        {deposit.auto ? t("โอนยอดนี้ให้ตรงทุกสตางค์ ระบบเติมเครดิตให้อัตโนมัติ ไม่ต้องแนบสลิป") : t("โอนยอดนี้ให้ตรงทุกสตางค์ เพื่อให้ตรวจสอบได้เร็ว")}
-      </p>
-      <div className="flex items-center justify-between gap-2 rounded-2xl bg-velvet-950 py-2 pr-1 pl-4">
-        <span className="font-display text-[1.75rem] font-bold text-gold-300 tabular-nums">฿{baht(deposit.amount)}</span>
-        <button type="button" onClick={() => copy(amountText, "ยอดเงิน")} className="btn btn-ghost min-h-11 text-sm">
-          <Copy className="size-4" aria-hidden />
-          {t("คัดลอก")}
-        </button>
-      </div>
-      {bank ? (
-        <dl className="flex flex-col gap-1 rounded-2xl border border-velvet-700 p-3 text-sm">
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-mist">{t("ธนาคาร")}</dt>
-            <dd className="flex items-center justify-end gap-2 text-right font-semibold text-cream">
-              <BankLogo code={bank.bank} size={28} />
-              {t(BANK_NAMES[bank.bank] ?? bank.bank)}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-mist">{t("เลขบัญชี")}</dt>
-            <dd className="flex items-center gap-1 font-mono font-semibold text-cream">
-              {bank.account}
-              <button type="button" onClick={() => copy(bank.account, "เลขบัญชี")} className="grid size-11 place-items-center rounded-xl text-mist hover:text-cream" aria-label={t("คัดลอกเลขบัญชี")}>
-                <Copy className="size-4" aria-hidden />
-              </button>
-            </dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-mist">{t("ชื่อบัญชี")}</dt>
-            <dd className="text-right font-semibold text-cream">{bank.name}</dd>
-          </div>
-        </dl>
-      ) : null}
+      {bank ? <TransferTo bank={bank} onCopy={() => copy(accountDigits(bank.account), "เลขบัญชี")} /> : null}
+      <section aria-labelledby={amountId} className="flex flex-col gap-1.5">
+        <h3 id={amountId} className="text-sm text-mist">
+          {t("ยอดที่ต้องโอน")}
+        </h3>
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-velvet-950 py-2 pr-1 pl-4">
+          <span className="font-display text-[1.75rem] font-bold text-gold-300 tabular-nums">฿{baht(deposit.amount)}</span>
+          <button type="button" onClick={() => copy(amountText, "ยอดเงิน")} className="btn btn-ghost min-h-11 text-sm">
+            <Copy className="size-4" aria-hidden />
+            {t("คัดลอก")}
+          </button>
+        </div>
+        <p className="text-sm text-mist text-pretty">
+          {deposit.auto ? t("โอนยอดนี้ให้ตรงทุกสตางค์ ระบบเติมเครดิตให้อัตโนมัติ ไม่ต้องแนบสลิป") : t("โอนยอดนี้ให้ตรงทุกสตางค์ เพื่อให้ตรวจสอบได้เร็ว")}
+        </p>
+      </section>
+      <SenderRule payer={payer} />
       {left !== null ? (
         <p className={cx("text-sm", left < 120 ? "text-coral" : "text-mist")}>{t("โอนภายใน {time}", { time: formatCountdown(left) })}</p>
       ) : null}
@@ -950,6 +944,67 @@ function PendingDeposit({
         <X className="size-4" aria-hidden />
         {t("ยกเลิกรายการนี้")}
       </button>
+    </div>
+  );
+}
+
+/**
+ * Where the money goes: the bank, the account holder, and the number large enough to read across into a
+ * banking app, with one tap to copy it (digits only, as banking apps take it).
+ */
+function TransferTo({ bank, onCopy }: { bank: { bank: string; account: string; name: string }; onCopy: () => void }) {
+  const { t } = useI18n();
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="rounded-2xl border border-velvet-700 bg-velvet-950 p-3">
+      <h3 id={headingId} className="flex items-center gap-2 text-[0.9375rem] font-semibold text-cream">
+        <Landmark className="size-5 text-gold-400" aria-hidden />
+        {t("โอนเข้าบัญชีนี้")}
+      </h3>
+      <div className="mt-3 flex items-center gap-3">
+        <BankLogo code={bank.bank} size={40} />
+        <div className="min-w-0 text-sm leading-snug">
+          <p className="font-semibold text-cream">{t(BANK_NAMES[bank.bank] ?? bank.bank)}</p>
+          <p className="text-mist">
+            {t("ชื่อบัญชี")}{" "}
+            {/* A name wraps between its words only: Thai line breaking would split a word it does not know. */}
+            <span className="font-semibold text-cream">
+              {bank.name.split(/\s+/).map((word, i) => (
+                <Fragment key={i}>
+                  {i > 0 ? " " : null}
+                  <span className="whitespace-nowrap">{word}</span>
+                </Fragment>
+              ))}
+            </span>
+          </p>
+        </div>
+      </div>
+      <p className="mt-3 text-sm text-mist">{t("เลขบัญชี")}</p>
+      <p className="font-display text-[1.625rem] leading-tight font-bold tracking-wide text-cream tabular-nums">{formatAccountNo(bank.account)}</p>
+      <button type="button" onClick={onCopy} className="btn btn-outline mt-3 min-h-11 w-full text-sm">
+        <Copy className="size-4" aria-hidden />
+        {t("คัดลอกเลขบัญชี")}
+      </button>
+    </section>
+  );
+}
+
+/** The money must come from the member's own registered account: which one that is, and what happens otherwise. */
+function SenderRule({ payer }: { payer: Member["bank"] }) {
+  const { t } = useI18n();
+  return (
+    <div className="flex gap-2.5 rounded-2xl border border-coral/45 bg-coral/10 p-3 text-sm leading-snug">
+      <TriangleAlert className="mt-0.5 size-5 shrink-0 text-coral" aria-hidden />
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <p className="font-semibold text-cream text-pretty">{t("เลขบัญชีที่โอนมาต้องตรงกับบัญชีที่สมัครไว้เท่านั้น")}</p>
+        {payer ? (
+          <p className="flex items-center gap-2 text-cream">
+            <BankLogo code={payer.code} size={20} />
+            <span className="min-w-0">{t("บัญชีของคุณ: {bank} {account}", { bank: t(BANK_SHORT[payer.code] ?? payer.code), account: payer.account })}</span>
+          </p>
+        ) : null}
+        <p className="text-mist text-pretty">{t("ถ้าโอนจากบัญชีอื่น เครดิตอาจไม่เข้า และต้องรอเจ้าหน้าที่ตรวจสอบ")}</p>
+      </div>
     </div>
   );
 }
