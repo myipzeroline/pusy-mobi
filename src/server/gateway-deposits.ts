@@ -1,5 +1,5 @@
 import "server-only";
-import { randomInt } from "node:crypto";
+import { uuidv7 } from "@/lib/uuid";
 import { q1, run, tolerateMissingColumn, tolerateMissingTable, tx, withLock } from "@/server/db";
 import { fail, promotionProblem, type Fail } from "@/server/finance";
 import { gatewayById, gatewaysForMember, type Gateway } from "@/server/payments/gateways";
@@ -80,8 +80,8 @@ export async function depositOptions(phone: string | null): Promise<DepositOptio
   };
 }
 
-/** A reference no other payin has used: "PM" + time + random, unique in the deposits table too. */
-const newRef = (now: number) => `PM${now.toString(36).toUpperCase()}${randomInt(36 ** 4).toString(36).toUpperCase().padStart(4, "0")}`;
+/** The payin's reference at the gateway (merchant_ref_id): a UUID version 7, time first; unique in the deposits table too. */
+const newRef = (now: number) => uuidv7(now);
 
 const openDeposit = (userId: number) =>
   q1<OpenRow>(
