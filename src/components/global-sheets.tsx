@@ -4,7 +4,9 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Check,
+  ChevronRight,
   CircleAlert,
+  CircleHelp,
   Copy,
   Eye,
   EyeOff,
@@ -34,6 +36,7 @@ import { loginAction, logoutAction, registerAction } from "@/server/actions";
 import { BrandMark } from "./brand-mark";
 import { Emoji } from "./emoji";
 import { GameAccountCard } from "./game-account";
+import { HOT_QUESTIONS } from "./help/hot";
 import { LanguageSheet } from "./language-switcher";
 import { Sheet } from "./sheet";
 import { useTier } from "@/lib/levels";
@@ -488,8 +491,9 @@ function FieldError({ id, message }: { id: string; message?: string }) {
 
 function ContactSheet() {
   const { sheet, closeSheet } = useUI();
-  const { t } = useI18n();
+  const { t, href } = useI18n();
   const titleId = useId();
+  const hotId = useId();
   const lineId = useSiteInfo()?.lineId || SITE.lineId;
 
   async function copyLineId() {
@@ -507,7 +511,32 @@ function ContactSheet() {
         <Emoji name="speech-balloon" size={64} className="w-16 shrink-0" />
         <p className="text-mist">{t("แอดมินช่วยเรื่องสมัคร ฝาก-ถอน และเงื่อนไขโปรโมชั่น ตลอด 24 ชั่วโมง")}</p>
       </div>
-      <a href={lineChatUrl(lineId)} target="_blank" rel="noopener noreferrer" className="btn btn-lg btn-line mt-6 w-full">
+      {/* The answers members look for most, before they wait for a reply */}
+      <nav aria-labelledby={hotId} className="mt-5">
+        <p id={hotId} className="text-sm font-semibold text-gold-300">
+          {t("คำถามยอดฮิต")}
+        </p>
+        <ul className="mt-2 divide-y divide-velvet-700 overflow-hidden rounded-2xl border border-velvet-700 bg-velvet-900">
+          {HOT_QUESTIONS.map((q) => (
+            <li key={q.id}>
+              <Link
+                href={href(`/help#${q.id}`)}
+                onClick={closeSheet}
+                className="flex min-h-12 items-center gap-3 px-4 text-[0.9375rem] text-cream transition-colors hover:bg-velvet-850"
+              >
+                <CircleHelp className="size-4.5 shrink-0 text-gold-400" aria-hidden />
+                <span className="flex-1">{t(q.label)}</span>
+                <ChevronRight className="size-4 shrink-0 text-dust" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <Link href={href("/help")} onClick={closeSheet} className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-gold-300 underline-offset-4 hover:underline">
+          {t("ดูคำถามทั้งหมดในศูนย์ช่วยเหลือ")}
+          <ChevronRight className="size-4" aria-hidden />
+        </Link>
+      </nav>
+      <a href={lineChatUrl(lineId)} target="_blank" rel="noopener noreferrer" className="btn btn-lg btn-line mt-4 w-full">
         <MessageCircle className="size-5" aria-hidden />
         {t("แชทกับแอดมินทาง LINE")}
       </a>

@@ -22,6 +22,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { popup, type PopupInput } from "@/lib/popup";
@@ -1012,7 +1013,7 @@ function SenderRule({ payer }: { payer: Member["bank"] }) {
 /* ---------------------------------------------------------------- withdraw */
 
 function WithdrawCard({ member }: { member: Member }) {
-  const { t, locale } = useI18n();
+  const { t, locale, href } = useI18n();
   const withdrawErrorId = useId();
   const shortDate = new Intl.DateTimeFormat(locale === "th" ? "th-TH" : locale, { day: "numeric", month: "short" });
   const site = useSiteInfo();
@@ -1069,6 +1070,9 @@ function WithdrawCard({ member }: { member: Member }) {
         // Why a withdrawal may be refused, where the member is about to ask for one, and which bonuses it comes from
         <div className="mb-3 rounded-2xl border border-gold-700 bg-velvet-950 px-3 py-2.5 text-sm leading-relaxed text-mist">
           <p>{t("ต้องทำยอดเล่นอีก ฿{amount} จากโบนัสก่อนถอนเงิน (อัปเดตจากรายงานเกมทุก 10 นาที)", { amount: baht(member.turnoverRequired) })}</p>
+          <Link href={href("/help#turnover")} className="mt-1 inline-flex min-h-8 items-center text-xs font-semibold text-gold-300 underline underline-offset-4 hover:text-gold-200">
+            {t("เทิร์นคืออะไร คิดยังไง")}
+          </Link>
           {member.turnoverFrom.length > 0 ? (
             <>
               <p className="mt-1.5 text-xs text-dust">{t("เงื่อนไขมาจากโบนัสที่รับล่าสุด")}</p>

@@ -2,6 +2,7 @@
 
 import { ChevronRight, Headset, Landmark, LockKeyhole, Zap, type LucideIcon } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useId, type ReactNode } from "react";
 import sceneSkyline from "@/assets/art/scene-skyline.webp";
 import { BankLogo } from "@/components/bank-logo";
@@ -13,6 +14,7 @@ import { useSiteInfo } from "@/lib/site-info";
 import { useUI } from "@/lib/ui";
 import { BANKS, BANK_NAMES } from "@/server/rules/banks";
 import { BrandMark } from "./brand-mark";
+import { GameIcon } from "./game-icon";
 
 function Heading({ id, children }: { id?: string; children: ReactNode }) {
   return (
@@ -58,7 +60,7 @@ export function SiteFooter() {
   const motionLabelId = useId();
   const payId = useId();
   const safeId = useId();
-  const { t } = useI18n();
+  const { t, href } = useI18n();
   const site = useSiteInfo();
   const lineId = site?.lineId || SITE.lineId;
   const brandName = site?.brand.name ?? SITE.name;
@@ -117,6 +119,18 @@ export function SiteFooter() {
           <Assurance Icon={Headset} title={t("แอดมินดูแล 24 ชม.")} detail={`LINE ${lineId}`} onClick={openContact} />
         </ul>
       </section>
+
+      <Link
+        href={href("/help")}
+        className="mt-5 flex min-h-16 items-center gap-3 rounded-2xl border border-gold-700 bg-velvet-900 px-3.5 py-2.5 transition-colors hover:bg-velvet-850"
+      >
+        <GameIcon name="chat" size={40} className="size-10 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-cream">{t("ศูนย์ช่วยเหลือ")}</span>
+          <span className="block text-sm text-mist">{t("ฝาก ถอน บัญชี และรางวัล มีคำตอบครบ")}</span>
+        </span>
+        <ChevronRight className="size-5 shrink-0 text-gold-400" aria-hidden />
+      </Link>
 
       <div className="mt-5 flex items-start gap-3 rounded-2xl border border-velvet-700 p-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-full border-2 border-coral text-sm font-bold text-coral">
