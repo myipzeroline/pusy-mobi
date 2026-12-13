@@ -17,6 +17,7 @@ import { MOTION_INIT_SCRIPT } from "@/lib/motion-script";
 import { SITE } from "@/lib/site";
 import { SiteInfoProvider } from "@/lib/site-info";
 import { getSiteInfo } from "@/server/public";
+import { getThemeId, THEME_BAR } from "@/server/theme";
 import "../globals.css";
 import { imageSrc } from "@/lib/media-ref";
 
@@ -83,17 +84,18 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export const viewport: Viewport = {
-  themeColor: "#140606",
-  colorScheme: "dark",
-};
+/** The phone's browser bar takes the theme's darkest velvet. */
+export async function generateViewport(): Promise<Viewport> {
+  "use cache";
+  return { themeColor: THEME_BAR[await getThemeId()], colorScheme: "dark" };
+}
 
 export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
   const { locale, t } = await getI18n();
-  const [messages, siteInfo] = await Promise.all([getMessages(locale), getSiteInfo(locale)]);
+  const [messages, siteInfo, theme] = await Promise.all([getMessages(locale), getSiteInfo(locale), getThemeId()]);
 
   return (
-    <html lang={locale} className={fontVariables} data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html lang={locale} className={fontVariables} data-theme={theme} data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: MOTION_INIT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: INSTALL_INIT_SCRIPT }} />

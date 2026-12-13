@@ -147,7 +147,7 @@ export function LuckyWheel() {
     <section
       id="wheel"
       aria-labelledby={titleId}
-      className="mt-10 scroll-mt-32 overflow-x-clip border-y border-gold-700 bg-[radial-gradient(75%_55%_at_50%_48%,oklch(0.33_0.12_18),var(--color-velvet-950)_78%)] px-4 pb-8"
+      className="mt-10 scroll-mt-32 overflow-x-clip border-y border-gold-700 bg-[radial-gradient(75%_55%_at_50%_48%,var(--color-ruby-800),var(--color-velvet-950)_78%)] px-4 pb-8"
     >
       <SectionHeading
         id={titleId}

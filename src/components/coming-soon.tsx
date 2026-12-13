@@ -23,7 +23,7 @@ export async function ComingSoon({ emoji, mascot, art, title, body }: ComingSoon
   const { t, href } = await getI18n();
   return (
     <section className="flex min-h-[72dvh] flex-col items-center justify-center px-6 py-12 text-center">
-      <span className="relative grid size-40 place-items-center rounded-full bg-[radial-gradient(closest-side,oklch(0.38_0.14_20),transparent)]">
+      <span className="relative grid size-40 place-items-center rounded-full bg-[radial-gradient(closest-side,oklch(0.38_calc(0.14*var(--accent-c))_calc(var(--accent-h)_+_2)),transparent)]">
         {art ? (
           <Image
             src={art}

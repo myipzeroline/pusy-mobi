@@ -117,7 +117,7 @@ export function PlayGate({ games }: { games: Game[] }) {
         {/* The table the hand is dealt onto: the cards rest on its top edge */}
         <div
           className={
-            "rounded-3xl border border-velvet-700 bg-[radial-gradient(90%_55%_at_50%_0%,oklch(0.34_0.12_18/0.75),transparent_70%),var(--color-velvet-900)] px-4 pb-5 " +
+            "rounded-3xl border border-velvet-700 bg-[radial-gradient(90%_55%_at_50%_0%,oklch(0.34_calc(0.12*var(--accent-c))_var(--accent-h)/0.75),transparent_70%),var(--color-velvet-900)] px-4 pb-5 " +
             (hand.length > 0 ? "-mt-12 pt-16" : "pt-5")
           }
         >
