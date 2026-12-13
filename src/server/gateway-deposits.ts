@@ -1,6 +1,7 @@
 import "server-only";
 import { uuidv7 } from "@/lib/uuid";
 import { q1, run, tolerateMissingColumn, tolerateMissingTable, tx, withLock } from "@/server/db";
+import { shortLived } from "@/server/memo";
 import { fail, promotionProblem, type Fail } from "@/server/finance";
 import { gatewayById, gatewaysForMember, type Gateway } from "@/server/payments/gateways";
 import { providerOf, type CreateOutcome, type Payin, type Provider } from "@/server/payments/providers";
@@ -69,11 +70,13 @@ export type DepositOptions = {
 };
 
 /** How this member can deposit: through a gateway and/or by bank transfer. */
+/** The bank that takes transfers now: the same for every member, so read once per 10 seconds per process. */
+const depositBank = shortLived(10_000, () =>
+  q1<{ bank_code: string }>("SELECT bank_code FROM bank_accounts WHERE kind = 'deposit' AND active = 1 AND archived_at IS NULL ORDER BY sort, id LIMIT 1"),
+);
+
 export async function depositOptions(phone: string | null): Promise<DepositOptions> {
-  const [found, bank] = await Promise.all([
-    gatewayFor(phone),
-    q1<{ bank_code: string }>("SELECT bank_code FROM bank_accounts WHERE kind = 'deposit' AND active = 1 AND archived_at IS NULL ORDER BY sort, id LIMIT 1"),
-  ]);
+  const [found, bank] = await Promise.all([gatewayFor(phone), depositBank()]);
   return {
     gateway: found ? { ...limitsOf(found.gw, found.provider), logo: gatewayLogoSrc(found.provider, found.gw.logo) } : null,
     bank: bank ? { code: bank.bank_code } : null,

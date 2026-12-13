@@ -1,5 +1,6 @@
 import "server-only";
 import { q, q1 } from "@/server/db";
+import { shortLived } from "@/server/memo";
 import type { GatewayCreds } from "./providers";
 import { isProviderId, parseTesters, type ProviderId } from "./rules";
 import { openGatewaySecret } from "./secret";
@@ -91,11 +92,15 @@ export async function gatewayByToken(provider: string, token: string): Promise<G
   return r ? toGateway(r) : null;
 }
 
-/** Switched-on gateways whose keys can be opened, first choice first. */
-export async function activeGateways(): Promise<Gateway[]> {
+/**
+ * Switched-on gateways whose keys can be opened, first choice first. Every member's state asks (for the
+ * deposit options), so the list is kept 10 seconds per process: the keys are opened once, not per request.
+ * Staff changes reach members within those seconds.
+ */
+export const activeGateways: () => Promise<Gateway[]> = shortLived(10_000, async () => {
   const rows = await withColumns((cols) => q<Row>(`SELECT ${cols} FROM payment_gateways WHERE active = 1 AND archived_at IS NULL ORDER BY sort, id`));
   return rows.map(toGateway).filter((g): g is Gateway => !!g?.creds);
-}
+});
 
 /** Whether this member may use the gateway: live ones serve everyone, sandbox ones only listed testers. */
 export function servesMember(g: Gateway, phone: string | null): boolean {

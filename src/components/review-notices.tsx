@@ -5,6 +5,7 @@ import { useI18n } from "@/i18n/client";
 import { formatMoney } from "@/lib/format";
 import { popup } from "@/lib/popup";
 import { refreshMember, useAppState } from "@/lib/store";
+import { reviewWaitAction } from "@/server/actions";
 
 const baht = (satang: number) => formatMoney(satang / 100, satang % 100 === 0 ? 0 : 2);
 
@@ -58,13 +59,17 @@ export function ReviewNotices() {
   }, [member, t]);
 
   const waiting = !!member && (member.withdrawalsPending > 0 || member.pendingDeposit?.status === "pending");
+  // What the screen knows is waiting; the whole state is read again only when staff have changed it.
+  const known = member ? `${member.withdrawalsPending}|${member.pendingDeposit?.status ?? ""}` : "";
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void refreshMember();
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      const r = await reviewWaitAction().catch(() => null);
+      if (!r?.ok || `${r.data.withdrawalsPending}|${r.data.depositStatus ?? ""}` !== known) void refreshMember();
     }, 20_000);
     return () => clearInterval(timer);
-  }, [waiting]);
+  }, [waiting, known]);
 
   return null;
 }

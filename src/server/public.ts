@@ -9,6 +9,7 @@ import { bahtPerCredit } from "@/server/pussy888";
 import { addDays, dayKey } from "@/server/rules/time";
 import { getSettings } from "@/server/settings";
 import { memberBanks } from "@/server/rules/banks";
+import { liveMissions, placings, tournamentWeek } from "@/server/rules/activities";
 import { providerOf } from "@/server/payments/providers";
 import { gatewayLogoSrc } from "@/server/gateway-deposits";
 import { parseTesters } from "@/server/payments/rules";
@@ -165,6 +166,10 @@ export async function getSiteInfo(locale: Locale) {
               tiers: a.levels.tiers.map((t) => ({ name: t.name, minBets: t.minBets, cashbackBp: t.cashbackBp, withdrawDaily: t.withdrawDaily, bonus: t.bonus })),
             }
           : null,
+      /** the weekly tournament's prizes and conditions (null while switched off) */
+      tournament: a.tournament.enabled ? { prizes: a.tournament.prizes, minBets: a.tournament.minBets, turnoverX: a.tournament.turnoverX } : null,
+      /** the daily missions members can do now (empty while switched off) */
+      missions: liveMissions(a).map((m) => ({ id: m.id, kind: m.kind, target: m.target, points: m.points })),
       shop: {
         enabled: a.shop.enabled,
         turnoverX: a.shop.turnoverX,
@@ -315,6 +320,47 @@ export async function getTicker(locale: Locale): Promise<TickerItem[]> {
   } catch (error) {
     console.error("[public] ticker:", error instanceof Error ? error.message : error);
     return [];
+  }
+}
+
+/* ---------- the weekly tournament ---------- */
+
+export interface TournamentBoard {
+  week: { key: string; last: string; endsAt: number };
+  /** the places as they stand, phones masked; `uid` lets a signed-in member find their own row */
+  places: { uid: number; phone: string; bets: number; rank: number; prize: number }[];
+}
+
+/**
+ * This week's standings in the tournament (null while it is switched off), from the daily stats copied from
+ * pussy888's reports. Cached for minutes: the stats themselves move every 10 minutes.
+ */
+export async function getTournamentBoard(): Promise<TournamentBoard | null> {
+  "use cache";
+  cacheTag("wins");
+  cacheLife("minutes");
+  try {
+    const t = (await getSettings()).activities.tournament;
+    if (!t.enabled) return null;
+    const week = tournamentWeek(Date.now());
+    const rows = await q<{ user_id: number; bets: number | string; phone: string | null }>(
+      `SELECT s.user_id, s.bets, u.phone
+       FROM (SELECT user_id, SUM(bets) AS bets FROM game_daily_stats WHERE day_key BETWEEN ? AND ?
+             GROUP BY user_id HAVING SUM(bets) > 0 AND SUM(bets) >= ? ORDER BY SUM(bets) DESC, user_id LIMIT ?) s
+       JOIN users u ON u.id = s.user_id`,
+      week.key,
+      week.last,
+      t.minBets,
+      t.prizes.length,
+    );
+    const places = placings(
+      rows.map((r) => ({ userId: Number(r.user_id), bets: Number(r.bets), phone: mask(r.phone) })),
+      t,
+    );
+    return { week, places: places.map((p) => ({ uid: p.userId, phone: p.phone, bets: p.bets, rank: p.rank, prize: p.prize })) };
+  } catch (error) {
+    console.error("[public] tournament:", error instanceof Error ? error.message : error);
+    return null;
   }
 }
 

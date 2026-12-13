@@ -1,13 +1,15 @@
 import "server-only";
-import { q, q1, tolerateMissingColumn } from "@/server/db";
+import { q, q1, tolerateMissingColumn, tolerateMissingTable } from "@/server/db";
 import { getUser } from "@/server/pussy888";
-import { checkinDay, checkinMissing, checkinSince } from "@/server/rules/activities";
+import { checkinDay, checkinMissing, checkinSince, liveMissions, tournamentWeek } from "@/server/rules/activities";
 import { maskAccount } from "@/server/rules/banks";
 import { dayKey, dayStartMs } from "@/server/rules/time";
 import { getSettings } from "@/server/settings";
 import { pointsOf } from "@/server/points";
 import { levelOf } from "@/server/levels";
 import { depositOptions, gatewayLogoOf, type DepositOptions } from "@/server/gateway-deposits";
+import { memberNumbersQuery } from "@/server/member-numbers";
+import { singleFlight } from "@/server/memo";
 
 /** What the member's screens show, in satang unless named otherwise. Sent to the browser as JSON. */
 export interface MemberState {
@@ -62,25 +64,36 @@ export interface MemberState {
   /** deposits and withdrawals staff decided in the last 3 days (the screen tells the member once) */
   recentReviews: { id: string; kind: "deposit" | "withdraw"; status: string; amount: number; note: string | null; at: number }[];
   withdrawalsToday: number;
+  /** daily missions today: what the missions measure, and the ids already claimed */
+  missions: { deposited: number; bets: number; claimed: string[] };
+  /** the weekly tournament: the member's wagers this week */
+  tournament: { bets: number };
 }
 
 type Live = { at: number; value: { balance: number; credits: number; inGame: boolean } | null };
 const live = ((globalThis as unknown as { __pussymobiLive?: Map<string, Live> }).__pussymobiLive ??= new Map());
 
-/** The game balance, cached a few seconds so quick page changes do not each ask pussy888. */
+const askingPussy888 = singleFlight<Live["value"]>();
+
+/**
+ * The game balance, cached a few seconds so quick page changes do not each ask pussy888; requests arriving
+ * while pussy888 is being asked for the same account wait for that answer instead of asking again.
+ */
 export async function liveGame(username: string, fresh = false) {
   const hit = live.get(username);
   if (!fresh && hit && Date.now() - hit.at < 5_000) return hit.value;
-  let value: Live["value"] = null;
-  try {
-    const u = await getUser(username);
-    value = u ? { balance: u.balance, credits: u.credits, inGame: u.inGame } : null;
-  } catch {
-    value = null;
-  }
-  live.set(username, { at: Date.now(), value });
-  if (live.size > 20_000) live.clear();
-  return value;
+  return askingPussy888(username, async () => {
+    let value: Live["value"] = null;
+    try {
+      const u = await getUser(username);
+      value = u ? { balance: u.balance, credits: u.credits, inGame: u.inGame } : null;
+    } catch {
+      value = null;
+    }
+    live.set(username, { at: Date.now(), value });
+    if (live.size > 20_000) live.clear();
+    return value;
+  });
 }
 
 export const forgetLive = (username: string) => void live.delete(username);
@@ -115,6 +128,19 @@ function pendingOf(userId: number) {
   );
 }
 
+/**
+ * What the member still waits on staff for: pending withdrawals and the status of their open deposit (the
+ * same reads as the member state). Two small queries, for screens that check every few seconds and read
+ * the whole state only when this changes.
+ */
+export async function reviewWait(userId: number) {
+  const [withdrawals, deposit] = await Promise.all([
+    q1<{ n: number }>("SELECT COUNT(*) AS n FROM withdrawals WHERE user_id = ? AND status = 'pending'", userId),
+    q1<{ status: string }>("SELECT status FROM deposits WHERE user_id = ? AND status IN ('awaiting','pending') ORDER BY id DESC LIMIT 1", userId),
+  ]);
+  return { withdrawalsPending: Number(withdrawals?.n ?? 0), depositStatus: deposit?.status ?? null };
+}
+
 export async function memberState(userId: number, { fresh = false }: { fresh?: boolean } = {}): Promise<MemberState | null> {
   const u = await q1<{
     id: number;
@@ -140,30 +166,32 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
   const todayStart = dayStartMs(today);
   const monthStart = dayStartMs(`${today.slice(0, 8)}01`);
   const { activities } = await getSettings();
-  const [account, points, invited, commission, bets, lastCheckin, spins, redeemed, pending, withdrawals, checkinDeposits, shopDeposits, options] = await Promise.all([
+  const since = now - 3 * 24 * 60 * 60_000;
+  // Everything that does not wait on something else, at once; the counts and sums are one query (member-numbers).
+  const week = tournamentWeek(now);
+  const numbers = memberNumbersQuery(userId, {
+    today,
+    todayStart,
+    monthStart,
+    weekFrom: week.key,
+    weekTo: week.last,
+    checkinSince: checkinSince(now, activities.checkin.withinDays || 1),
+    shopSince: checkinSince(now, activities.shop.withinDays || 1),
+  });
+  const missionsOn = liveMissions(activities).length > 0;
+  const [account, points, counted, lastCheckin, pending, options, turnoverFrom, reviewed, missionsClaimed] = await Promise.all([
     q1<{ username: string; status: string }>("SELECT username, status FROM game_accounts WHERE user_id = ?", userId),
     pointsOf(userId),
-    q1<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE upline1_id = ?", userId),
-    q1<{ s: number | null }>("SELECT SUM(amount) AS s FROM transactions WHERE user_id = ? AND type = 'aff_earn' AND created_at >= ?", userId, monthStart),
-    q1<{ s: number | null }>("SELECT SUM(bets) AS s FROM game_daily_stats WHERE user_id = ?", userId),
+    q1<Record<string, unknown>>(numbers.sql, ...numbers.params).then(numbers.read),
     q1<{ day_key: string; streak_day: number }>("SELECT day_key, streak_day FROM member_checkins WHERE user_id = ? ORDER BY day_key DESC LIMIT 1", userId),
-    q1<{ n: number }>("SELECT COUNT(*) AS n FROM wheel_spins WHERE user_id = ? AND created_at >= ?", userId, todayStart),
-    q1<{ n: number }>("SELECT COUNT(*) AS n FROM member_redemptions WHERE user_id = ? AND day_key = ?", userId, today),
     pendingOf(userId),
-    q1<{ n: number }>("SELECT COUNT(*) AS n FROM withdrawals WHERE user_id = ? AND created_at >= ? AND status <> 'rejected'", userId, todayStart),
-    q1<{ s: number | null }>("SELECT SUM(amount) AS s FROM deposits WHERE user_id = ? AND status = 'approved' AND reviewed_at >= ?", userId, checkinSince(now, activities.checkin.withinDays || 1)),
-    q1<{ s: number | null }>("SELECT SUM(amount) AS s FROM deposits WHERE user_id = ? AND status = 'approved' AND reviewed_at >= ?", userId, checkinSince(now, activities.shop.withinDays || 1)),
     depositOptions(u.phone),
-  ]);
-  const since = now - 3 * 24 * 60 * 60_000;
-  const [turnoverFrom, withdrawalsPending, reviewed] = await Promise.all([
     Number(u.turnover_required) > 0
       ? q<{ type: string; note: string | null; amount: number; created_at: number }>(
           "SELECT type, note, amount, created_at FROM transactions WHERE user_id = ? AND wallet = 'balance' AND type IN ('bonus','game','level_bonus') AND amount > 0 ORDER BY id DESC LIMIT 3",
           userId,
         )
       : Promise.resolve([]),
-    q1<{ n: number }>("SELECT COUNT(*) AS n FROM withdrawals WHERE user_id = ? AND status = 'pending'", userId),
     q<{ id: number; kind: "deposit" | "withdraw"; status: string; amount: number; note: string | null; at: number }>(
       // QR deposits are announced by the deposit screen itself, so only bank transfers here.
       `SELECT id, 'deposit' AS kind, status, amount, note, reviewed_at AS at FROM deposits
@@ -177,10 +205,14 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
       userId,
       since,
     ),
+    // Before the back office's migration 21 there is no table yet: nothing claimed.
+    missionsOn
+      ? tolerateMissingTable(() => q<{ mission_id: string }>("SELECT mission_id FROM member_missions WHERE user_id = ? AND day_key = ?", userId, today), [])
+      : Promise.resolve([]),
   ]);
   const [game, level, pendingLogo, pendingAuto] = await Promise.all([
     account ? liveGame(account.username, fresh) : Promise.resolve(null),
-    levelOf(userId, activities.levels, Number(bets?.s ?? 0)),
+    levelOf(userId, activities.levels, counted.bets),
     pending?.method === "gateway" && pending.gateway_id ? gatewayLogoOf(Number(pending.gateway_id)) : Promise.resolve(null),
     pending && pending.method !== "gateway" ? autoMatched(pending.bank_account_id) : Promise.resolve(false),
   ]);
@@ -205,9 +237,9 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
     turnoverRequired: Number(u.turnover_required),
     points,
     refCode: u.ref_code,
-    invited: Number(invited?.n ?? 0),
-    commissionMonth: Number(commission?.s ?? 0),
-    totalBets: Number(bets?.s ?? 0),
+    invited: counted.invited,
+    commissionMonth: counted.commission,
+    totalBets: counted.bets,
     level: level?.index ?? null,
     game: account ? { username: account.username, active: account.status === "active" } : null,
     bank: u.bank_code && u.bank_account && u.bank_name ? { code: u.bank_code, account: maskAccount(u.bank_account), name: u.bank_name } : null,
@@ -215,10 +247,10 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
       claimedToday: streak.claimed,
       day: streak.day,
       streak: streak.claimed ? streak.day : streak.day - 1,
-      missing: checkinMissing(activities.checkin, Number(checkinDeposits?.s ?? 0)),
+      missing: checkinMissing(activities.checkin, counted.checkinDeposits),
     },
-    wheel: { spinsToday: Number(spins?.n ?? 0) },
-    shop: { mineToday: Number(redeemed?.n ?? 0), deposited: Number(shopDeposits?.s ?? 0) },
+    wheel: { spinsToday: counted.spins },
+    shop: { mineToday: counted.redeemed, deposited: counted.shopDeposits },
     pendingDeposit: pending
       ? {
           id: pending.id,
@@ -235,9 +267,11 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
       : null,
     depositOptions: options,
     turnoverFrom: turnoverFrom.map((r) => ({ kind: r.type, note: r.note, amount: Number(r.amount), at: Number(r.created_at) })),
-    withdrawalsPending: Number(withdrawalsPending?.n ?? 0),
+    withdrawalsPending: counted.withdrawalsPending,
     recentReviews: reviewed.map((r) => ({ id: `${r.kind}-${r.id}`, kind: r.kind, status: r.status, amount: Number(r.amount), note: r.note, at: Number(r.at) })),
-    withdrawalsToday: Number(withdrawals?.n ?? 0),
+    withdrawalsToday: counted.withdrawalsToday,
+    missions: { deposited: counted.depositedToday, bets: counted.betsToday, claimed: missionsClaimed.map((r) => r.mission_id) },
+    tournament: { bets: counted.betsWeek },
   };
 }
 

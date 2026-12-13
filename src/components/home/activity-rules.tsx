@@ -4,6 +4,8 @@ import { Info, UserPlus } from "lucide-react";
 import Image, { type StaticImageData } from "next/image";
 import { useId, useState, type ReactNode } from "react";
 import objCalendar from "@/assets/art/obj-calendar.webp";
+import objChest from "@/assets/art/obj-chest.webp";
+import objCoins from "@/assets/art/obj-coins.webp";
 import objCrown from "@/assets/art/obj-crown.webp";
 import objMegaphone from "@/assets/art/obj-megaphone.webp";
 import objWheel from "@/assets/art/obj-wheel.webp";
@@ -14,27 +16,32 @@ import { useAppState } from "@/lib/store";
 import { useUI } from "@/lib/ui";
 import type { SiteInfo } from "@/server/public";
 import { Sheet } from "../sheet";
+import { missionTitle } from "@/lib/missions";
 import { TierBadge } from "../tier-badge";
 
 /**
- * The rules behind four home sections (daily check-in, lucky wheel, VIP levels, referral commission),
+ * The rules behind the home sections (daily check-in, daily missions, lucky wheel, VIP levels, referral commission),
  * written out from the numbers staff set in the back office so the text always matches what the site
  * does. Guests read them too, with a sign-up button at the end. Wheel odds are not shown (owner's call).
  */
 
-export type RulesTopic = "checkin" | "wheel" | "vip" | "referral";
+export type RulesTopic = "checkin" | "missions" | "tournament" | "wheel" | "vip" | "referral";
 
 const TITLES: Record<RulesTopic, string> = {
   checkin: "กติกาเช็คอินรายวัน",
+  missions: "กติกาภารกิจรายวัน",
+  tournament: "กติกาทัวร์นาเมนต์",
   wheel: "กติกากงล้อนำโชค",
   vip: "กติการะดับ VIP",
   referral: "กติกาชวนเพื่อน รับค่าคอม",
 };
 
-const ART: Record<RulesTopic, StaticImageData> = { checkin: objCalendar, wheel: objWheel, vip: objCrown, referral: objMegaphone };
+const ART: Record<RulesTopic, StaticImageData> = { checkin: objCalendar, missions: objChest, tournament: objCoins, wheel: objWheel, vip: objCrown, referral: objMegaphone };
 
 const JOIN: Record<RulesTopic, string> = {
   checkin: "สมัครสมาชิกเพื่อรับแต้มฟรี",
+  missions: "สมัครสมาชิกเพื่อเริ่มทำภารกิจ",
+  tournament: "สมัครสมาชิกเพื่อร่วมแข่ง",
   wheel: "สมัครสมาชิกเพื่อหมุนกงล้อ",
   vip: "สมัครเพื่อเริ่มสะสมยอด",
   referral: "สมัครเพื่อรับลิงก์ชวนเพื่อน",
@@ -60,6 +67,8 @@ const wheelOn = (site: SiteInfo) => site.wheel.enabled && site.wheel.prizes.some
 function isActive(topic: RulesTopic, site: SiteInfo | null): site is SiteInfo {
   if (!site) return false;
   if (topic === "checkin") return site.checkin.enabled;
+  if (topic === "missions") return site.missions.length > 0;
+  if (topic === "tournament") return site.tournament !== null;
   if (topic === "wheel") return wheelOn(site);
   if (topic === "vip") return site.levels !== null && site.levels.tiers.length > 0;
   return site.rewards.aff1Bp > 0;
@@ -108,6 +117,8 @@ function RulesBody({ topic, site, onClose }: { topic: RulesTopic; site: SiteInfo
   return (
     <div className="text-[0.9375rem]">
       {topic === "checkin" ? <CheckinRules site={site} /> : null}
+      {topic === "missions" ? <MissionRules site={site} /> : null}
+      {topic === "tournament" ? <TournamentRules site={site} /> : null}
       {topic === "wheel" ? <WheelRules site={site} /> : null}
       {topic === "vip" ? <VipRules site={site} /> : null}
       {topic === "referral" ? <ReferralRules site={site} /> : null}
@@ -224,7 +235,93 @@ function Example({ lines }: { lines: ReactNode[] }) {
   );
 }
 
-/* ---------- the four topics ---------- */
+/* ---------- the topics ---------- */
+
+function TournamentRules({ site }: { site: SiteInfo }) {
+  const { t, rich } = useI18n();
+  const tour = site.tournament!;
+  const total = tour.prizes.reduce((sum, p) => sum + p, 0);
+  return (
+    <>
+      <Lead topic="tournament" title={t("แข่งยอดเล่น ชิงรางวัลทุกสัปดาห์")}>
+        {rich("รางวัลรวม {amount} แบ่ง {n} อันดับ", { amount: strong(baht(total)), n: tour.prizes.length })}
+      </Lead>
+
+      <Block title={t("วิธีร่วมแข่ง")}>
+        <Steps
+          items={[
+            t("เล่นเกม pussy888 ตามปกติ ยอดเล่นนับให้เอง ไม่ต้องสมัครเพิ่ม"),
+            tour.minBets > 0 ? rich("มียอดเล่นในสัปดาห์ตั้งแต่ {amount} ขึ้นไป จึงติดอันดับ", { amount: strong(baht(tour.minBets)) }) : null,
+            t("ยอดเล่นรวมทั้งสัปดาห์สูงสุด ได้อันดับดีกว่า"),
+            t("จบสัปดาห์แล้ว ทีมงานตรวจผลและจ่ายรางวัลเข้ากระเป๋า"),
+          ]}
+        />
+      </Block>
+
+      <Block title={t("รางวัล")}>
+        <Chips items={tour.prizes.map((p, i) => t("อันดับ {n}: {amount}", { n: i + 1, amount: baht(p) }))} />
+      </Block>
+
+      <Block title={t("กติกา")}>
+        <Rules
+          items={[
+            t("สัปดาห์เริ่มวันจันทร์ 00:00 ถึงวันอาทิตย์ 23:59 (เวลาไทย)"),
+            t("ยอดเล่นมาจากรายงานของ pussy888 อัปเดตทุก 10 นาที"),
+            t("ยอดเล่นเท่ากัน สมาชิกที่สมัครก่อนได้อันดับดีกว่า"),
+            tour.turnoverX > 0 ? rich("เครดิตรางวัลต้องทำเทิร์น {x} เท่าก่อนถอน", { x: strong(`${tour.turnoverX}`) }) : null,
+            t("ทีมงานตรวจผลก่อนจ่าย การเล่นที่ผิดเงื่อนไขอาจไม่ได้รับรางวัล"),
+          ]}
+        />
+      </Block>
+    </>
+  );
+}
+
+function MissionRules({ site }: { site: SiteInfo }) {
+  const { t, rich } = useI18n();
+  const missions = site.missions;
+  const total = missions.reduce((sum, m) => sum + m.points, 0);
+  const wheel = wheelOn(site);
+  const shop = site.shop.enabled && site.shop.items.length > 0;
+  return (
+    <>
+      <Lead topic="missions" title={t("ทำภารกิจ รับแต้มทุกวัน")}>
+        {rich("วันนี้มี {n} ภารกิจ รวม {points} แต้ม", { n: missions.length, points: strong(count(total)) })}
+      </Lead>
+
+      <Block title={t("วิธีรับแต้ม")}>
+        <Steps
+          items={[
+            t("ทำภารกิจให้ครบตามเป้าภายในวันนั้น"),
+            rich("กด {button} ที่ภารกิจนั้น เพื่อรับแต้ม", { button: control(t("รับแต้ม")) }),
+            wheel && shop
+              ? t("ใช้แต้มหมุนกงล้อนำโชค หรือแลกเป็นเครดิตเข้าเกม")
+              : wheel
+                ? t("ใช้แต้มหมุนกงล้อนำโชค ลุ้นเครดิตฟรี")
+                : shop
+                  ? t("ใช้แต้มแลกเป็นเครดิตเข้าเกม")
+                  : null,
+          ]}
+        />
+      </Block>
+
+      <Block title={t("ภารกิจวันนี้")}>
+        <Chips items={missions.map((m) => t("{title}: {n} แต้ม", { title: missionTitle(m, t), n: count(m.points) }))} />
+      </Block>
+
+      <Block title={t("กติกา")}>
+        <Rules
+          items={[
+            t("ภารกิจเริ่มใหม่ทุกวันเวลาเที่ยงคืน (เวลาไทย) แต้มที่ยังไม่กดรับจะหมดไปพร้อมวันนั้น"),
+            t("รับแต้มได้ภารกิจละ 1 ครั้งต่อวัน"),
+            missions.some((m) => m.kind === "deposit") ? t("ยอดฝากนับเฉพาะรายการที่อนุมัติแล้วในวันนี้") : null,
+            missions.some((m) => m.kind === "play") ? t("ยอดเล่นมาจากรายงานของ pussy888 อัปเดตทุก 10 นาที") : null,
+          ]}
+        />
+      </Block>
+    </>
+  );
+}
 
 function CheckinRules({ site }: { site: SiteInfo }) {
   const { t, rich } = useI18n();

@@ -2,11 +2,11 @@
 
 import { cookies } from "next/headers";
 import { authLog, changePassword, checkLogin, createSession, REF_COOKIE, registerMember, revokeSession } from "@/server/auth";
-import { checkIn, redeemItem, spinWheel } from "@/server/activities";
+import { checkIn, claimMission, redeemItem, spinWheel } from "@/server/activities";
 import { cancelDeposit, claimReward, confirmDeposit, createDeposit, intoGame, redeemVoucher, requestWithdrawal, setBankAccount, attachSlip } from "@/server/finance";
 import { ensureGameAccount, gamePasswordOf, setGamePassword } from "@/server/game-accounts";
 import { GAME_PASSWORD_RULE } from "@/server/game-secret";
-import { forgetLive, memberHistory, memberState, type HistoryRow, type MemberState } from "@/server/member";
+import { forgetLive, memberHistory, memberState, reviewWait, type HistoryRow, type MemberState } from "@/server/member";
 import { limitLocal, limitShared } from "@/server/ratelimit";
 import { clientInfo } from "@/server/request";
 import { clearSessionCookie, currentMemberId, sessionToken, setSessionCookie } from "@/server/session";
@@ -237,6 +237,14 @@ export async function createGatewayDepositAction(input: { amount: number; promot
   return { ok: true, data: { payUrl: r.payUrl }, member: await memberState(userId) };
 }
 
+/** While the member waits for staff: what still waits (see reviewWait), so the screen reloads only on a change. */
+export async function reviewWaitAction(): Promise<Result<{ withdrawalsPending: number; depositStatus: string | null }>> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (!limitLocal(`review-wait:${userId}`, 12, 60_000).ok) return no("ทำรายการถี่เกินไป รอสักครู่แล้วลองใหม่");
+  return { ok: true, data: await reviewWait(userId) };
+}
+
 /** The status of one of the member's deposits, for following a QR payment. */
 export async function depositStatusAction(depositId: number): Promise<Result<{ status: string }>> {
   const userId = await member();
@@ -310,6 +318,15 @@ export async function checkinAction(): Promise<Result<{ day: number; points: num
   const r = await checkIn(userId);
   if (!r.ok) return r;
   return { ok: true, data: { day: r.day, points: r.points }, member: await memberState(userId) };
+}
+
+export async function claimMissionAction(missionId: string): Promise<Result<{ points: number }>> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (!limitLocal(`mission:${userId}`, 10, 10_000).ok) return no("ลองบ่อยเกินไป รอสักครู่");
+  const r = await claimMission(userId, String(missionId ?? ""));
+  if (!r.ok) return r;
+  return { ok: true, data: { points: r.points }, member: await memberState(userId) };
 }
 
 export async function redeemAction(itemId: string): Promise<Result<{ credit: number }>> {

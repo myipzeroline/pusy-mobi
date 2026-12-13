@@ -1,8 +1,8 @@
 import "server-only";
 import { randomInt } from "node:crypto";
 import { q1, run, tx } from "@/server/db";
-import { InsufficientPointsError, movePoints } from "@/server/points";
-import { affordableSlot, CHANCE_TOTAL, checkinDay, checkinMissing, checkinSince, pickPrize, redeemBlock } from "@/server/rules/activities";
+import { InsufficientPointsError, movePoints, type PointKind } from "@/server/points";
+import { affordableSlot, CHANCE_TOTAL, checkinDay, checkinMissing, checkinSince, liveMissions, missionProgress, pickPrize, redeemBlock, type Mission, type MissionFacts } from "@/server/rules/activities";
 import { dayKey, dayStartMs } from "@/server/rules/time";
 import { getSettings } from "@/server/settings";
 import { move } from "@/server/wallet";
@@ -150,6 +150,63 @@ export async function redeemItem(userId: number, itemId: string, now = Date.now(
   } catch (error) {
     if (error instanceof Refusal) return error.result;
     if (error instanceof InsufficientPointsError) return fail("แต้มไม่พอ");
+    throw error;
+  }
+}
+
+/* ---------- daily missions ---------- */
+
+/** Only the fact this mission is measured by, read now (the member state's copy may be seconds old). */
+async function missionFacts(userId: number, kind: Mission["kind"], today: string, todayStart: number): Promise<MissionFacts> {
+  const facts: MissionFacts = { deposited: 0, bets: 0, checkedIn: false, spins: 0 };
+  if (kind === "deposit") facts.deposited = await depositedSince(userId, todayStart);
+  else if (kind === "play") facts.bets = Number((await q1<{ s: number | null }>("SELECT SUM(bets) AS s FROM game_daily_stats WHERE user_id = ? AND day_key = ?", userId, today))?.s ?? 0);
+  else if (kind === "checkin") facts.checkedIn = !!(await q1("SELECT 1 AS x FROM member_checkins WHERE user_id = ? AND day_key = ?", userId, today));
+  else facts.spins = Number((await q1<{ n: number }>("SELECT COUNT(*) AS n FROM wheel_spins WHERE user_id = ? AND created_at >= ?", userId, todayStart))?.n ?? 0);
+  return facts;
+}
+
+/** How a mission reads in the points ledger: "ภารกิจรายวัน: ฝากเงินครบ ฿300". */
+function missionNote(m: Mission): string {
+  const goal = m.kind === "deposit" ? `ฝากเงินครบ ฿${baht(m.target)}` : m.kind === "play" ? `เล่นครบ ฿${baht(m.target)}` : m.kind === "checkin" ? "เช็คอินวันนี้" : `หมุนกงล้อครบ ${m.target} ครั้ง`;
+  return `ภารกิจรายวัน: ${goal}`;
+}
+
+export type MissionResult = { ok: true; points: number; balance: number } | Fail;
+
+/**
+ * Pay a daily mission's points once its goal is reached today. The claim row's unique key (member, day,
+ * mission) keeps a mission from paying twice, even from two taps at once.
+ */
+export async function claimMission(userId: number, missionId: string, now = Date.now()): Promise<MissionResult> {
+  const { activities } = await getSettings();
+  const mission = liveMissions(activities).find((m) => m.id === missionId);
+  if (!mission) return fail("ภารกิจนี้ปิดอยู่");
+  const today = dayKey(now);
+  if (!missionProgress(mission, await missionFacts(userId, mission.kind, today, dayStartMs(today))).done) return fail("ยังทำภารกิจนี้ไม่ครบ");
+  const note = missionNote(mission);
+  const pay = (kind: PointKind) =>
+    tx(async () => {
+      await run("INSERT INTO member_missions (user_id, day_key, mission_id, points, created_at) VALUES (?, ?, ?, ?, ?)", userId, today, mission.id, mission.points, now);
+      return movePoints(userId, mission.points, kind, { ref: `MS${today}${mission.id}`, note, now });
+    });
+  try {
+    let balance: number;
+    try {
+      balance = await pay("mission");
+    } catch (error) {
+      const errno = (error as { errno?: number }).errno;
+      // A points ledger from the first system may only know its first kinds: the points still arrive, as a
+      // daily check-in reward whose note names the mission.
+      if (errno !== 1265 && errno !== 1366 && errno !== 1406) throw error;
+      balance = await pay("checkin");
+    }
+    return { ok: true, points: mission.points, balance };
+  } catch (error) {
+    const errno = (error as { errno?: number }).errno;
+    if (errno === 1062) return fail("รับแต้มภารกิจนี้แล้ววันนี้");
+    // Before the back office's migration 21 creates the table.
+    if (errno === 1146) return fail("ภารกิจยังไม่พร้อม ลองใหม่ภายหลัง");
     throw error;
   }
 }

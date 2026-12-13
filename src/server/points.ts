@@ -2,7 +2,7 @@ import "server-only";
 import { q1, run, tx } from "@/server/db";
 
 /** Loyalty points: a balance per member plus a ledger of every move (as in the back office). */
-export type PointKind = "deposit" | "topup" | "adjust" | "wheel" | "checkin" | "redeem";
+export type PointKind = "deposit" | "topup" | "adjust" | "wheel" | "checkin" | "redeem" | "mission";
 
 export class InsufficientPointsError extends Error {
   constructor() {
