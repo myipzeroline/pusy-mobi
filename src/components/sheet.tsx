@@ -20,13 +20,23 @@ type SheetProps = {
    * The title then sits centred under it and the close button moves up onto the art.
    */
   hero?: ReactNode;
+  /**
+   * A bar in the title's place, beside the close button (tabs between sibling sheets); the title is then
+   * read by screen readers only.
+   */
+  bar?: ReactNode;
+  /** Full height whatever it holds (sheets that switch what they show between tabs stay put) */
+  full?: boolean;
 };
+
+/** Sheets open at once (an activity's rules over the activity): the page stays still until the last one closes. */
+let openSheets = 0;
 
 /**
  * Bottom sheet built on the native <dialog>: focus trap, Escape to close and
  * top-layer stacking come from the browser.
  */
-export function Sheet({ open, onClose, title, titleId, children, art, artPosition, hero }: SheetProps) {
+export function Sheet({ open, onClose, title, titleId, children, art, artPosition, hero, bar, full }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // The dialog's close event also fires when this component closes it because `open` went false (another
   // sheet took over, e.g. sign-in → contact). Only a close the member made (Escape) is reported: passing
@@ -45,9 +55,11 @@ export function Sheet({ open, onClose, title, titleId, children, art, artPositio
   useEffect(() => {
     if (!open) return;
     const root = document.documentElement;
+    openSheets += 1;
     root.dataset.sheet = "open";
     return () => {
-      delete root.dataset.sheet;
+      openSheets = Math.max(0, openSheets - 1);
+      if (openSheets === 0) delete root.dataset.sheet;
     };
   }, [open]);
 
@@ -62,7 +74,7 @@ export function Sheet({ open, onClose, title, titleId, children, art, artPositio
   return (
     <dialog
       ref={ref}
-      className="sheet"
+      className={cx("sheet", full && "sheet-full")}
       aria-labelledby={titleId}
       onClose={() => {
         if (openRef.current) onClose();
@@ -108,9 +120,10 @@ export function Sheet({ open, onClose, title, titleId, children, art, artPositio
           </>
         ) : (
           <div className={cx("flex items-center justify-between gap-3 pb-3", art && "sheet-art-title")}>
-            <h2 id={titleId} className="font-display text-[1.3125rem] leading-tight text-cream">
+            <h2 id={titleId} className={bar ? "sr-only" : "font-display text-[1.3125rem] leading-tight text-cream"}>
               {title}
             </h2>
+            {bar ? <div className="min-w-0 flex-1">{bar}</div> : null}
             <button
               type="button"
               onClick={onClose}

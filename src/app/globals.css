@@ -36,6 +36,8 @@
 
   --color-jade: oklch(0.78 0.15 160);
   --color-coral: oklch(0.74 0.13 32);
+  /* the red dot of something waiting to be taken: red whatever the theme's accent */
+  --color-alert: oklch(0.63 0.235 27);
   --color-line-green: oklch(0.72 0.19 148);
   --color-line-ink: oklch(0.22 0.06 150);
 
@@ -314,6 +316,23 @@
 
   html[data-sheet="open"] {
     overflow: hidden;
+  }
+
+  /* The toasts' top-layer layer (components/app-toaster): the whole screen, transparent, never in the way of a tap */
+  .toast-layer {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    overflow: visible;
+    pointer-events: none;
   }
 
   body {
@@ -1177,6 +1196,14 @@
     }
   }
 
+  .sheet-full {
+    height: min(92dvh, 48rem);
+  }
+
+  .sheet-full > .sheet-scroll {
+    height: 100%;
+  }
+
   .sheet-scroll {
     max-height: inherit;
     overflow-y: auto;
@@ -1339,4 +1366,15 @@ html[data-motion="reduced"] *::after {
 
 html[data-motion="reduced"]:focus-within {
   scroll-behavior: auto;
+}
+
+/* An activity opened from the activities hub: its section spans the sheet edge to edge as it spans the page,
+   without the space it keeps above itself there (unlayered, so it wins over the section's own utilities) */
+.activity-sheet {
+  margin-inline: -1.25rem;
+}
+
+.activity-sheet > section {
+  margin-top: 0;
+  padding-top: 0;
 }

@@ -415,15 +415,20 @@ export interface Brand {
 
 const BRAND_FILE = /^brand-[a-z0-9-]{1,34}\.(webp|png)$/;
 
+/** The branding text staff wrote in this language, else the Thai one; null where they wrote none. */
+function brandText(v: unknown, locale: Locale): string | null {
+  const t = (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}) as Record<string, unknown>;
+  const s = (locale !== "th" && typeof t[locale] === "string" && (t[locale] as string).trim()) || (typeof t.th === "string" && t.th.trim()) || "";
+  return s || null;
+}
+
+const readBranding = async () =>
+  json.parse<Record<string, unknown>>((await q<{ value: string }>("SELECT `value` FROM settings WHERE `key` = 'branding'"))[0]?.value, {});
+
 /** What staff set on the back office's branding page (settings row "branding"). */
 async function readBrand(locale: Locale): Promise<Brand> {
-  const row = await q<{ value: string }>("SELECT `value` FROM settings WHERE `key` = 'branding'");
-  const b = json.parse<Record<string, unknown>>(row[0]?.value, {});
-  const text = (v: unknown) => {
-    const t = (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}) as Record<string, unknown>;
-    const s = (locale !== "th" && typeof t[locale] === "string" && (t[locale] as string).trim()) || (typeof t.th === "string" && t.th.trim()) || "";
-    return s || null;
-  };
+  const b = await readBranding();
+  const text = (v: unknown) => brandText(v, locale);
   const picture = (v: unknown) => (isImageRef(v) && !v.startsWith("/") && BRAND_FILE.test(v.slice(v.lastIndexOf("/") + 1)) ? v : null);
   return {
     name: text(b.name),
@@ -434,4 +439,27 @@ async function readBrand(locale: Locale): Promise<Brand> {
     share: picture(b.share),
     hideName: b.hideName === true,
   };
+}
+
+export interface HomeAbout {
+  title: string | null;
+  /** paragraphs apart by a blank line; "## " starts a subheading, "- " a list item (lib/about-text) */
+  text: string | null;
+}
+
+/**
+ * The text at the foot of the home page that staff wrote on the back office's branding page (what the site is,
+ * for visitors and search engines); nulls where they wrote none, and the page shows its own.
+ */
+export async function getHomeAbout(locale: Locale): Promise<HomeAbout> {
+  "use cache";
+  cacheTag("settings");
+  cacheLife("minutes");
+  try {
+    const b = await readBranding();
+    return { title: brandText(b.homeTitle, locale), text: brandText(b.homeText, locale) };
+  } catch (error) {
+    console.error("[public] home text:", error instanceof Error ? error.message : error);
+    return { title: null, text: null };
+  }
 }
