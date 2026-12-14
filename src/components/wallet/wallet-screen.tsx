@@ -29,6 +29,8 @@ import { popup, type PopupInput } from "@/lib/popup";
 import { GameAccountCard } from "@/components/game-account";
 import { Emoji } from "@/components/emoji";
 import { useI18n } from "@/i18n/client";
+import { isComeback } from "@/lib/comeback";
+import { PushNudge } from "../push-setting";
 import { accountDigits, cx, formatAccountNo, formatCountdown, formatMoney } from "@/lib/format";
 import { useTier } from "@/lib/levels";
 import { useSiteInfo } from "@/lib/site-info";
@@ -331,18 +333,27 @@ function DepositCard({ member, promotions }: { member: Member; promotions: Promo
   const site = useSiteInfo();
   const { busy, run } = useRun();
   const [amount, setAmount] = useState("");
-  const bonusPromos = promotions.filter((p) => p.bonusPercent > 0);
   // Rendered only in the browser (after the member loads), so the address can choose the promotion: /wallet?promo=3#deposit
-  const [promotionId, setPromotionId] = useState<number | null>(() => {
-    const wanted = Number(new URLSearchParams(window.location.search).get("promo"));
-    return bonusPromos.some((p) => p.id === wanted) ? wanted : null;
-  });
+  const [{ now, wanted }] = useState(() => ({ now: Date.now(), wanted: Number(new URLSearchParams(window.location.search).get("promo")) }));
+  // Promotions for members coming back show only to members who have been away long enough.
+  const bonusPromos = promotions.filter((p) => p.bonusPercent > 0 && isComeback(member.lastDepositAt, now, p.awayDays));
+  const notYours = promotions.find((p) => p.id === wanted && p.awayDays > 0 && !bonusPromos.includes(p));
+  const [promotionId, setPromotionId] = useState<number | null>(() => (bonusPromos.some((p) => p.id === wanted) ? wanted : null));
   const options = member.depositOptions;
   const [picked, setPicked] = useState<Method>("gateway");
   const method: Method = options.gateway && (picked === "gateway" || !options.bank) ? "gateway" : "bank";
   const pending = member.pendingDeposit;
   const wallet = site?.wallet;
-  const promoPicker = <PromoPicker promos={bonusPromos} value={promotionId} onChange={setPromotionId} />;
+  const promoPicker = (
+    <>
+      {notYours ? (
+        <p className="rounded-xl border border-velvet-700 bg-velvet-950 px-3 py-2.5 text-sm text-mist">
+          {t("โปร {title} สำหรับสมาชิกที่ไม่ได้ฝากมา {days} วันขึ้นไป", { title: notYours.title, days: notYours.awayDays })}
+        </p>
+      ) : null}
+      <PromoPicker promos={bonusPromos} value={promotionId} onChange={setPromotionId} />
+    </>
+  );
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -358,6 +369,7 @@ function DepositCard({ member, promotions }: { member: Member; promotions: Promo
     return (
       <Panel>
         {pending.method === "gateway" ? <PendingQr deposit={pending} busy={busy} run={run} /> : <PendingDeposit deposit={pending} payer={member.bank} busy={busy} run={run} />}
+        <PushNudge className="mt-4" />
       </Panel>
     );
   }
@@ -501,7 +513,10 @@ function PromoPicker({ promos, value, onChange }: { promos: Promotion[]; value: 
         <label key={p.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-velvet-700 px-3 py-2.5 text-sm">
           <input type="radio" name="promo" checked={value === p.id} onChange={() => onChange(p.id)} className="mt-0.5 size-5 shrink-0 accent-gold-400" />
           <span>
-            <span className="block font-semibold text-cream">{p.title}</span>
+            <span className="block font-semibold text-cream">
+              {p.title}
+              {p.awayDays > 0 ? <span className="ml-2 inline-block rounded-full bg-gold-400 px-2 text-[0.6875rem] font-semibold text-gold-ink">{t("ต้อนรับกลับ")}</span> : null}
+            </span>
             <span className="block text-xs text-mist">
               {t("โบนัส {pct}%", { pct: p.bonusPercent })}
               {p.maxBonus > 0 ? ` · ${t("สูงสุด ฿{amount}", { amount: baht(p.maxBonus, 0) })}` : ""}

@@ -13,6 +13,7 @@ import { useUI } from "@/lib/ui";
 import { Emoji } from "../emoji";
 import { SectionHeading } from "../section-heading";
 import { useActivityRules } from "./activity-rules";
+import { InviteCardButton } from "./invite-card-sheet";
 
 const STEPS = ["แชร์ลิงก์ของคุณ", "เพื่อนสมัครและเล่น", "รับค่าคอมทุกวัน"];
 
@@ -104,6 +105,7 @@ export function ReferralCard() {
               <Share2 className="size-5" aria-hidden />
               {t("แชร์ให้เพื่อนทาง LINE")}
             </a>
+            <InviteCardButton link={link} code={member.refCode} />
             <dl className="mt-4 grid grid-cols-2 border-t border-velvet-700 pt-4 text-center">
               <div>
                 <dt className="text-xs text-dust">{t("เพื่อนที่ชวนแล้ว")}</dt>

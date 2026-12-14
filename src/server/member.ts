@@ -68,6 +68,8 @@ export interface MemberState {
   missions: { deposited: number; bets: number; claimed: string[] };
   /** the weekly tournament: the member's wagers this week */
   tournament: { bets: number };
+  /** when the member's last deposit was credited (null: never), for the promotions for members coming back */
+  lastDepositAt: number | null;
 }
 
 type Live = { at: number; value: { balance: number; credits: number; inGame: boolean } | null };
@@ -272,6 +274,7 @@ export async function memberState(userId: number, { fresh = false }: { fresh?: b
     withdrawalsToday: counted.withdrawalsToday,
     missions: { deposited: counted.depositedToday, bets: counted.betsToday, claimed: missionsClaimed.map((r) => r.mission_id) },
     tournament: { bets: counted.betsWeek },
+    lastDepositAt: counted.lastDeposit > 0 ? counted.lastDeposit : null,
   };
 }
 

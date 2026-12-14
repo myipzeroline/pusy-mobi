@@ -1,4 +1,5 @@
 import "server-only";
+import { pushPublicKey } from "./push";
 import { cacheLife, cacheTag } from "next/cache";
 import { getMessages } from "@/i18n/server";
 import { translate } from "@/i18n/translate";
@@ -79,6 +80,8 @@ export interface Promotion {
   minDeposit: number;
   turnoverX: number;
   oncePerUser: boolean;
+  /** only for members who haven't deposited in this many days (lib/comeback); 0 for everyone */
+  awayDays: number;
   /** picture reference (src/lib/media-ref), or null */
   image: string | null;
 }
@@ -88,7 +91,8 @@ export async function getPromotions(locale: Locale): Promise<Promotion[]> {
   cacheTag("content");
   cacheLife("minutes");
   try {
-    const rows = await q<{ id: number; title: string; summary: string; details: string; bonus_percent: number; max_bonus: number; min_deposit: number; turnover_x: number; once_per_user: number; i18n: string | null; image: string | null }>(
+    // away_days comes with the back office's migration 23.
+    const rows = await q<{ id: number; title: string; summary: string; details: string; bonus_percent: number; max_bonus: number; min_deposit: number; turnover_x: number; once_per_user: number; away_days?: number; i18n: string | null; image: string | null }>(
       "SELECT * FROM promotions WHERE active = 1 ORDER BY sort, id",
     );
     return rows.map((r) => {
@@ -103,6 +107,7 @@ export async function getPromotions(locale: Locale): Promise<Promotion[]> {
         minDeposit: Number(r.min_deposit),
         turnoverX: Number(r.turnover_x),
         oncePerUser: r.once_per_user === 1,
+        awayDays: Number(r.away_days ?? 0),
         image: isImageRef(r.image) ? r.image : null,
       };
     });
@@ -153,6 +158,8 @@ export async function getSiteInfo(locale: Locale) {
       /** live payment gateways (footer: how members can pay) */
       gateways,
       bahtPerCredit: bahtPerCredit(),
+      /** the key browsers subscribe to phone notifications with; null while the site can't send them */
+      pushKey: pushPublicKey(),
       wallet: { depositMin: s.wallet.depositMin, depositMax: s.wallet.depositMax, withdrawMin: s.wallet.withdrawMin, withdrawMax: s.wallet.withdrawMax, withdrawPerDay: s.wallet.withdrawPerDay, slipRequired: s.wallet.slipRequired, depositWindowMin: s.wallet.depositWindowMin },
       rewards: s.rewards,
       points: s.points,

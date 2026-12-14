@@ -19,7 +19,11 @@ const nextConfig: NextConfig = {
   // refresh them quietly for a week after.
   async headers() {
     const keep = [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }];
-    return ["banks", "brand", "emoji", "games", "gateways", "icons"].map((dir) => ({ source: `/${dir}/:path*`, headers: keep }));
+    return [
+      ...["banks", "brand", "emoji", "games", "gateways", "icons"].map((dir) => ({ source: `/${dir}/:path*`, headers: keep })),
+      // The service worker (phone notifications) is checked for a new version on every visit.
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] },
+    ];
   },
   experimental: {
     // Transfer slips are photos: up to 8 MB before the server shrinks them.

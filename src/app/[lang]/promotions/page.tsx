@@ -31,6 +31,7 @@ export default async function PromotionsPage() {
 
   const terms = (p: Promotion) =>
     [
+      p.awayDays > 0 ? t("สำหรับสมาชิกที่ไม่ได้ฝากมา {n} วันขึ้นไป", { n: p.awayDays }) : null,
       p.bonusPercent > 0 ? t("โบนัส {pct}%", { pct: p.bonusPercent }) : null,
       p.bonusPercent > 0 && p.maxBonus > 0 ? t("สูงสุด ฿{amount}", { amount: baht(p.maxBonus) }) : null,
       p.minDeposit > 0 ? t("ฝากขั้นต่ำ ฿{amount}", { amount: baht(p.minDeposit) }) : null,

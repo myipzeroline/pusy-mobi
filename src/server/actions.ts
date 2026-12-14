@@ -15,6 +15,7 @@ import { saveSlip } from "@/server/uploads";
 import { q1 } from "@/server/db";
 import { cancelGatewayDeposit, createGatewayDeposit, depositStatus } from "@/server/gateway-deposits";
 import { isLocale } from "@/i18n/config";
+import { cleanSubscription, dropDevice, pushPublicKey, saveDevice } from "@/server/push";
 import { SITE } from "@/lib/site";
 
 /**
@@ -106,13 +107,36 @@ export async function loginAction(input: { phone: string; password: string }): P
   return { ok: true, message: "เข้าสู่ระบบสำเร็จ", member: await fresh(r.userId) };
 }
 
-export async function logoutAction(): Promise<Result> {
+export async function logoutAction(input: { pushEndpoint?: string } = {}): Promise<Result> {
   const token = await sessionToken();
   const userId = await member();
+  // Notifications stop on a device the member signed out of: the next person on it gets none of theirs.
+  if (userId && typeof input.pushEndpoint === "string" && input.pushEndpoint) await dropDevice(userId, input.pushEndpoint);
   if (token) await revokeSession(token);
   await clearSessionCookie();
   if (userId) await authLog("logout", userId, null, await clientInfo());
   return { ok: true, member: null };
+}
+
+/* ---------- phone notifications ---------- */
+
+/** Turn notifications on for this device: the browser's subscription is kept for the signed-in member. */
+export async function savePushAction(input: { subscription: unknown; locale: string }): Promise<Result> {
+  const userId = await member();
+  if (!userId) return signInFirst;
+  if (!pushPublicKey()) return no("ยังเปิดแจ้งเตือนไม่ได้ในตอนนี้");
+  if (!limitLocal(`push:${userId}`, 20, 60 * 60_000).ok) return no("ลองบ่อยเกินไป รอสักครู่");
+  const sub = cleanSubscription(input.subscription);
+  if (!sub) return no("เปิดแจ้งเตือนไม่สำเร็จ ลองใหม่อีกครั้ง");
+  const saved = await saveDevice(userId, sub, isLocale(input.locale) ? input.locale : "th", (await clientInfo()).userAgent);
+  return saved ? { ok: true, message: "เปิดแจ้งเตือนแล้ว" } : no("ยังเปิดแจ้งเตือนไม่ได้ในตอนนี้");
+}
+
+/** Turn notifications off for this device. */
+export async function dropPushAction(endpoint: string): Promise<Result> {
+  const userId = await member();
+  if (userId && typeof endpoint === "string") await dropDevice(userId, endpoint);
+  return { ok: true, message: "ปิดแจ้งเตือนแล้ว" };
 }
 
 export async function changePasswordAction(input: { current: string; next: string }): Promise<Result> {

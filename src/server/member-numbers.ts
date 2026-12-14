@@ -47,5 +47,7 @@ export function memberNumbersQuery(userId: number, at: MemberNumbersAt) {
     betsToday: ["SELECT SUM(bets) FROM game_daily_stats WHERE user_id = ? AND day_key = ?", userId, at.today],
     // the member's wagers in the tournament week
     betsWeek: ["SELECT SUM(bets) FROM game_daily_stats WHERE user_id = ? AND day_key BETWEEN ? AND ?", userId, at.weekFrom, at.weekTo],
+    // when the last deposit was credited (0: never), for the promotions for members coming back
+    lastDeposit: ["SELECT MAX(COALESCE(reviewed_at, created_at)) FROM deposits WHERE user_id = ? AND status = 'approved'", userId],
   });
 }

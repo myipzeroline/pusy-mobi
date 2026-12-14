@@ -11,6 +11,7 @@ import { dayKey, dayStartMs } from "@/server/rules/time";
 import { getSettings } from "@/server/settings";
 import { InsufficientFundsError, move } from "@/server/wallet";
 import { levelOf, withdrawnSince } from "@/server/levels";
+import { isComeback } from "@/lib/comeback";
 
 /**
  * Money in and out for members. Errors come back as a Thai message (the member site's source
@@ -88,6 +89,8 @@ interface PromotionRow {
   max_bonus: number;
   min_deposit: number;
   once_per_user: number;
+  /** the back office's migration 23: only for members who haven't deposited in this many days */
+  away_days?: number;
   active: number;
 }
 
@@ -97,6 +100,11 @@ export async function promotionProblem(userId: number, promotionId: number, amou
   if (p.bonus_percent <= 0) return fail("โปรโมชั่นนี้ไม่ได้ให้โบนัสเงินฝาก");
   if (amount < Number(p.min_deposit)) return fail("โปรนี้ต้องฝากขั้นต่ำ {amount} บาท", { amount: baht(Number(p.min_deposit)) });
   if (p.once_per_user && (await q1("SELECT 1 FROM promotion_claims WHERE user_id = ? AND promotion_id = ?", userId, promotionId))) return fail("คุณรับโปรโมชั่นนี้ไปแล้ว");
+  const away = Number(p.away_days ?? 0);
+  if (away > 0) {
+    const last = await q1<{ at: number | null }>("SELECT MAX(COALESCE(reviewed_at, created_at)) AS at FROM deposits WHERE user_id = ? AND status = 'approved'", userId);
+    if (!isComeback(last?.at === null || last?.at === undefined ? null : Number(last.at), Date.now(), away)) return fail("โปรนี้สำหรับสมาชิกที่ไม่ได้ฝากมา {days} วันขึ้นไป", { days: away });
+  }
   return null;
 }
 

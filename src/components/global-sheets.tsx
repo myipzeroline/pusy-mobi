@@ -33,6 +33,8 @@ import { sessionEndTold, setMember, totalBalance, useAppState, type SessionEnd }
 import { useUI, type AuthMode } from "@/lib/ui";
 import { showWalletTab } from "@/lib/wallet-tabs";
 import { loginAction, logoutAction, registerAction } from "@/server/actions";
+import { leaveDevice } from "@/lib/push";
+import { PushSetting } from "./push-setting";
 import { BrandMark } from "./brand-mark";
 import { Emoji } from "./emoji";
 import { GameAccountCard } from "./game-account";
@@ -561,7 +563,7 @@ function AccountSheet() {
   async function signOut() {
     setLeaving(true);
     try {
-      await logoutAction();
+      await logoutAction({ pushEndpoint: await leaveDevice() });
     } finally {
       setLeaving(false);
     }
@@ -630,6 +632,8 @@ function AccountSheet() {
               {t("ถอนเงิน")}
             </Link>
           </div>
+
+          <PushSetting className="mt-5" />
 
           <button type="button" onClick={signOut} disabled={leaving} className={cx("btn btn-ghost mt-3 w-full text-coral!")}>
             {leaving ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <LogOut className="size-5" aria-hidden />}
