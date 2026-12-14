@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from "node:crypto";
-import { q, q1, run, tolerateMissingTable, tx } from "@/server/db";
+import { q, q1, run, tolerateMissingTable, touchMember, tx } from "@/server/db";
+import { isBlocked, memberBlocked } from "@/server/blocklist";
 import type { ClientInfo } from "@/server/request";
 
 /**
@@ -168,7 +169,8 @@ export type LoginResult =
   | { ok: true; userId: number }
   | { ok: false; error: "locked"; minutes: number }
   | { ok: false; error: "credentials"; left: number }
-  | { ok: false; error: "suspended" };
+  | { ok: false; error: "suspended" }
+  | { ok: false; error: "blocked" };
 
 export async function checkLogin(phone: string, password: string, client: ClientInfo, now = Date.now()): Promise<LoginResult> {
   const id = phone.trim().slice(0, 20);
@@ -190,6 +192,9 @@ export async function checkLogin(phone: string, password: string, client: Client
     return { ok: false, error: "credentials", left: Math.max(0, MAX_FAILURES - failures) };
   }
   if (user.status !== "active") return { ok: false, error: "suspended" };
+  // A phone, name or bank account on the blocklist: staff signed the member out when they blocked it, and
+  // signing in again is refused too (told only once the password is right).
+  if (await memberBlocked(user.id)) return { ok: false, error: "blocked" };
   await run("DELETE FROM login_attempts WHERE identifier = ?", id);
   return { ok: true, userId: user.id };
 }
@@ -214,11 +219,7 @@ export type RegisterResult = { ok: true; userId: number } | { ok: false; error: 
  */
 export async function registerMember(input: { phone: string; password: string; refCode: string | null }, now = Date.now()): Promise<RegisterResult> {
   if (await q1("SELECT 1 FROM users WHERE phone = ?", input.phone)) return { ok: false, error: "phoneTaken" };
-  const blocked = await tolerateMissingTable(
-    () => q1("SELECT 1 FROM blocklist WHERE kind = 'phone' AND value = ? AND removed_at IS NULL", input.phone),
-    undefined,
-  );
-  if (blocked) return { ok: false, error: "blocked" };
+  if (await isBlocked({ phone: input.phone, bankCode: null, bankAccount: null, name: null, bankName: null })) return { ok: false, error: "blocked" };
   const upline = input.refCode
     ? await q1<{ id: number; upline1_id: number | null }>(
         "SELECT id, upline1_id FROM users WHERE ref_code = ? AND role = 'member' AND status = 'active'",
@@ -251,5 +252,6 @@ export async function changePassword(userId: number, current: string, next: stri
   if (!row || !(await verifyPassword(current, row.password_hash))) return { ok: false, error: "current" };
   if (await verifyPassword(next, row.password_hash)) return { ok: false, error: "same" };
   await run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", await hashPassword(next), userId);
+  await touchMember(userId);
   return { ok: true };
 }

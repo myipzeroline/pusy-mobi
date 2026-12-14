@@ -99,6 +99,7 @@ export async function loginAction(input: { phone: string; password: string }): P
   if (!r.ok) {
     if (r.error === "locked") return no("ใส่รหัสผิดหลายครั้ง ลองใหม่ในอีก {n} นาที", { n: r.minutes });
     if (r.error === "suspended") return no("บัญชีนี้ถูกระงับ กรุณาติดต่อแอดมิน");
+    if (r.error === "blocked") return no("บัญชีนี้ใช้งานไม่ได้ กรุณาติดต่อแอดมิน");
     if (r.left === 0) return no("ใส่รหัสผิดหลายครั้ง ลองใหม่ในอีก {n} นาที", { n: 15 }, "password");
     return no("เบอร์มือถือหรือรหัสผ่านไม่ถูกต้อง เหลือโอกาสอีก {n} ครั้ง", { n: r.left }, "password");
   }

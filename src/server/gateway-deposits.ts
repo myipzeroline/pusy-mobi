@@ -3,6 +3,7 @@ import { uuidv7 } from "@/lib/uuid";
 import { q1, run, tolerateMissingColumn, tolerateMissingTable, tx, withLock } from "@/server/db";
 import { shortLived } from "@/server/memo";
 import { fail, promotionProblem, type Fail } from "@/server/finance";
+import { BLOCKED_MESSAGE, memberBlocked } from "@/server/blocklist";
 import { gatewayById, gatewaysForMember, type Gateway } from "@/server/payments/gateways";
 import { providerOf, type CreateOutcome, type Payin, type Provider } from "@/server/payments/providers";
 import { imageSrc } from "@/lib/media-ref";
@@ -201,6 +202,7 @@ export async function createGatewayDeposit(
     if (!user || user.status !== "active") return fail("บัญชีของคุณใช้งานไม่ได้ในตอนนี้ กรุณาติดต่อแอดมิน");
     const { phone, bank_code, bank_account, bank_name } = user;
     if (!bank_code || !bank_account || !bank_name) return fail("เพิ่มบัญชีธนาคารของคุณก่อน ฝากได้จากบัญชีนั้นเท่านั้น");
+    if (await memberBlocked(userId)) return fail(BLOCKED_MESSAGE);
     const payer: PayerAccount = { bank_code, bank_account, bank_name };
 
     let open = await openDeposit(userId);

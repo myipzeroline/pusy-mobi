@@ -1,11 +1,12 @@
 import "server-only";
 import { randomInt } from "node:crypto";
-import { json, q, q1, run, tolerateMissingColumn, tx } from "@/server/db";
+import { json, q, q1, run, tolerateMissingColumn, touchMember, tx } from "@/server/db";
 import { gameStep } from "@/server/pussy888";
 import { pullFromGame, pushToGame, type PullOutcome } from "@/server/game-wallet";
 import { ensureGameAccount } from "@/server/game-accounts";
 import { syncMember } from "@/server/game-stats";
-import { matchesBlock, normalizeAccount, normalizeName, normalizePhone, type BlockKind, type Identity } from "@/server/rules/blocklist";
+import { normalizeAccount } from "@/server/rules/blocklist";
+import { BLOCKED_MESSAGE, isBlocked, memberBlocked } from "@/server/blocklist";
 import { BANKS, memberBanks } from "@/server/rules/banks";
 import { dayKey, dayStartMs } from "@/server/rules/time";
 import { getSettings } from "@/server/settings";
@@ -28,26 +29,6 @@ export const fail = (message: string, vars?: Record<string, string | number>): F
 
 const baht = (satang: number) => (satang / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
-/* ---------- blocklist (as the back office's services/blocklist.ts reads it) ---------- */
-
-async function isBlocked(who: Identity): Promise<boolean> {
-  const keys: { kind: BlockKind; value: string }[] = [];
-  if (who.phone) keys.push({ kind: "phone", value: normalizePhone(who.phone) });
-  if (who.bankAccount) keys.push({ kind: "bank", value: normalizeAccount(who.bankAccount) });
-  for (const n of [who.name, who.bankName]) if (n && normalizeName(n)) keys.push({ kind: "name", value: normalizeName(n) });
-  if (keys.length === 0) return false;
-  try {
-    const rows = await q<{ kind: BlockKind; bank_code: string | null; value: string }>(
-      `SELECT kind, bank_code, value FROM blocklist WHERE removed_at IS NULL AND (${keys.map(() => "(kind = ? AND value = ?)").join(" OR ")})`,
-      ...keys.flatMap((k) => [k.kind, k.value]),
-    );
-    return rows.some((b) => matchesBlock({ kind: b.kind, bankCode: b.bank_code, value: b.value }, who));
-  } catch (error) {
-    if ((error as { errno?: number }).errno === 1146) return false;
-    throw error;
-  }
-}
-
 /* ---------- bank account ---------- */
 
 /** The account withdrawals are paid to. Set once by the member; changing it goes through staff. */
@@ -64,6 +45,15 @@ export async function setBankAccount(userId: number, input: { bankCode: string; 
   if (!me) return fail("ไม่พบบัญชีนี้");
   if (me.bank_account) return fail("คุณเพิ่มบัญชีธนาคารไว้แล้ว ถ้าต้องการเปลี่ยน กรุณาติดต่อแอดมิน");
   if (await isBlocked({ phone: me.phone, bankCode, bankAccount: account, name, bankName: name })) return fail("ใช้บัญชีธนาคารนี้ไม่ได้ กรุณาติดต่อแอดมิน");
+  // One bank account, one member: the same bank and number on someone else's account is refused (saved with
+  // dashes or spaces too).
+  const taken = await q1(
+    "SELECT 1 FROM users WHERE bank_code = ? AND REPLACE(REPLACE(bank_account, '-', ''), ' ', '') = ? AND id <> ? LIMIT 1",
+    bankCode,
+    account,
+    userId,
+  );
+  if (taken) return fail("บัญชีธนาคารนี้ผูกกับสมาชิกอื่นแล้ว ตรวจสอบเลขบัญชีอีกครั้ง หรือติดต่อแอดมิน");
   try {
     const changed = await run(
       "UPDATE users SET bank_code = ?, bank_account = ?, bank_name = ?, name = IF(name = '', ?, name) WHERE id = ? AND bank_account IS NULL",
@@ -73,9 +63,11 @@ export async function setBankAccount(userId: number, input: { bankCode: string; 
       name,
       userId,
     );
-    return changed.changes ? { ok: true } : fail("คุณเพิ่มบัญชีธนาคารไว้แล้ว ถ้าต้องการเปลี่ยน กรุณาติดต่อแอดมิน");
+    if (!changed.changes) return fail("คุณเพิ่มบัญชีธนาคารไว้แล้ว ถ้าต้องการเปลี่ยน กรุณาติดต่อแอดมิน");
+    await touchMember(userId);
+    return { ok: true };
   } catch (error) {
-    if ((error as { errno?: number }).errno === 1062) return fail("เลขบัญชีนี้มีผู้ใช้งานแล้ว");
+    if ((error as { errno?: number }).errno === 1062) return fail("บัญชีธนาคารนี้ผูกกับสมาชิกอื่นแล้ว ตรวจสอบเลขบัญชีอีกครั้ง หรือติดต่อแอดมิน");
     throw error;
   }
 }
@@ -123,8 +115,13 @@ export async function createDeposit(userId: number, baseAmount: number, promotio
   if (baseAmount < w.depositMin) return fail("ฝากขั้นต่ำ {amount} บาท", { amount: baht(w.depositMin) });
   if (baseAmount > w.depositMax) return fail("ฝากได้สูงสุด {amount} บาทต่อครั้ง", { amount: baht(w.depositMax) });
   // The money may only come from the member's own linked account (the LINE matching and staff check the sender against it).
-  const payer = await q1<{ bank_code: string | null; bank_account: string | null; bank_name: string | null }>("SELECT bank_code, bank_account, bank_name FROM users WHERE id = ?", userId);
-  if (!payer?.bank_code || !payer.bank_account || !payer.bank_name) return fail("เพิ่มบัญชีธนาคารของคุณก่อน ฝากได้จากบัญชีนั้นเท่านั้น");
+  const payer = await q1<{ status: string; phone: string | null; name: string | null; bank_code: string | null; bank_account: string | null; bank_name: string | null }>(
+    "SELECT status, phone, name, bank_code, bank_account, bank_name FROM users WHERE id = ?",
+    userId,
+  );
+  if (!payer || payer.status !== "active") return fail("บัญชีของคุณใช้งานไม่ได้ในตอนนี้ กรุณาติดต่อแอดมิน");
+  if (!payer.bank_code || !payer.bank_account || !payer.bank_name) return fail("เพิ่มบัญชีธนาคารของคุณก่อน ฝากได้จากบัญชีนั้นเท่านั้น");
+  if (await isBlocked({ phone: payer.phone, bankCode: payer.bank_code, bankAccount: payer.bank_account, name: payer.name, bankName: payer.bank_name })) return fail(BLOCKED_MESSAGE);
   if (promotionId !== null) {
     const problem = await promotionProblem(userId, promotionId, baseAmount);
     if (problem) return problem;
@@ -297,6 +294,7 @@ class Refusal extends Error {
 export async function claimReward(userId: number, from: "cashback" | "affiliate", now = Date.now()): Promise<{ ok: true; amount: number } | Fail> {
   const col = from === "cashback" ? "cashback_balance" : "affiliate_balance";
   const type = from === "cashback" ? "cashback_claim" : "aff_transfer";
+  if (await memberBlocked(userId)) return fail(BLOCKED_MESSAGE);
   return tx(async () => {
     const row = await q1<{ v: number }>(`SELECT ${col} AS v FROM users WHERE id = ? FOR UPDATE`, userId);
     const amount = Number(row?.v ?? 0);
@@ -310,6 +308,7 @@ export async function claimReward(userId: number, from: "cashback" | "affiliate"
 export async function redeemVoucher(userId: number, rawCode: string, now = Date.now()): Promise<{ ok: true; amount: number } | Fail> {
   const code = rawCode.trim().toUpperCase();
   if (!/^[A-Z0-9]{4,20}$/.test(code)) return fail(code ? "ไม่พบรหัสคูปองนี้" : "กรอกรหัสคูปอง");
+  if (await memberBlocked(userId)) return fail(BLOCKED_MESSAGE);
   return tx(async () => {
     const v = await q1<{ id: number; value: number; max_uses: number; used: number; expires_at: number | null; active: number }>(
       "SELECT id, value, max_uses, used, expires_at, active FROM vouchers WHERE code = ? FOR UPDATE",

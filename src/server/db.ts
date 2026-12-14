@@ -140,6 +140,14 @@ export const inTx = () => context.getStore()?.inTx === true;
  * migration adds: a server keeps running the old schema until it restarts and migrates, and the
  * feature behind the table must not take the rest down with it until then.
  */
+/**
+ * Note that the member changed their own details (bank account, name, password) now: the back office shows
+ * when, and that it was the member (by NULL). The columns come with the back office's migration 25.
+ */
+export async function touchMember(userId: number, now = Date.now()) {
+  await tolerateMissingColumn(() => run("UPDATE users SET profile_updated_at = ?, profile_updated_by = NULL WHERE id = ?", now, userId), undefined);
+}
+
 export async function tolerateMissingTable<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
   try {
     return await fn();
