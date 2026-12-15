@@ -15,6 +15,7 @@ import { providerOf } from "@/server/payments/providers";
 import { gatewayLogoSrc } from "@/server/gateway-deposits";
 import { parseTesters } from "@/server/payments/rules";
 import { interleave, liveNotes, mixNotes, noteText, quickness, tickerNotes } from "@/server/rules/ticker";
+import { hasContent, liveSlides, popupStamp, readLoginPopup, slideWords } from "@/server/rules/login-popup";
 
 /**
  * What every visitor sees, cached for a minute: banners, promotions, the site's contact details and
@@ -137,6 +138,23 @@ async function publicGateways(): Promise<{ label: string; logo: string | null }[
   }
 }
 
+/**
+ * The popup signed-in members see (components/login-popup): the announcements staff switched on, in this
+ * language, with a stamp of what they say. Null while the popup is off or has nothing to show.
+ */
+function loginPopupFor(stored: unknown, locale: Locale) {
+  const slides = liveSlides(readLoginPopup(stored))
+    .map((s) => (s.image === null || isImageRef(s.image) ? s : { ...s, image: null, width: 0, height: 0 }))
+    .filter(hasContent);
+  if (slides.length === 0) return null;
+  return {
+    stamp: popupStamp(slides),
+    slides: slides.map((s) => ({ id: s.id, image: s.image, width: s.width, height: s.height, href: s.href, ...slideWords(s, locale) })),
+  };
+}
+
+export type LoginPopupInfo = NonNullable<ReturnType<typeof loginPopupFor>>;
+
 /** Settings a screen needs, safe to send to every visitor. Money in satang. */
 export async function getSiteInfo(locale: Locale) {
   "use cache";
@@ -160,6 +178,8 @@ export async function getSiteInfo(locale: Locale) {
       bahtPerCredit: bahtPerCredit(),
       /** the key browsers subscribe to phone notifications with; null while the site can't send them */
       pushKey: pushPublicKey(),
+      /** the announcements signed-in members see in a popup; null while there is none */
+      loginPopup: loginPopupFor(s.loginPopup, locale),
       wallet: { depositMin: s.wallet.depositMin, depositMax: s.wallet.depositMax, withdrawMin: s.wallet.withdrawMin, withdrawMax: s.wallet.withdrawMax, withdrawPerDay: s.wallet.withdrawPerDay, slipRequired: s.wallet.slipRequired, depositWindowMin: s.wallet.depositWindowMin },
       rewards: s.rewards,
       points: s.points,
